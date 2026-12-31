@@ -1,6 +1,62 @@
 # Changelog
 
-Current version: **1.8.2** (versionCode 26)
+Current version: **1.8.7** (versionCode 31)
+
+Current version: **1.8.7** (versionCode 31)
+
+## 1.8.7 - 2026-12-31 | Page-level multi-turn transcript history (F-10; off by default, local only; test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**User-visible (F-10 page-level transcript history)**
+- The menu adds "Page transcript history (local only)", off by default. When enabled, finished Chinese/English file transcriptions and live recordings are saved automatically, keeping the 5 most recent entries. Each entry stores only time, language, text and timeline: **no audio, no network and no new permissions**. Data is written only to the page's `localStorage`.
+- The native dialog offers enable/disable and "Clear history" with a second confirmation. Disabling stops new saves but keeps existing entries visible in the page history panel; only clearing deletes them.
+- A history panel appears below the result (when enabled or when entries exist): each entry shows time, language and text with "Copy" and "Use as current result" actions; the empty state says "No history yet". The panel is hidden when disabled with no records.
+- Stored text and timeline are size-capped, corrupted storage falls back safely to an empty history, English UI strings are added, and the privacy text documents the local history data scope.
+
+**Verification and build**
+- `tools/e2e_web_test.py` adds F-10 checks: default off, two saved file transcriptions, copy, use as current result, retained entries with no new save while off, reload persistence, clear, native-bridge enabled empty state and English history labels; the live-recording E2E verifies one entry is saved after stopping.
+- `tools/android_smoke.py` adds the native menu flow: default-off dialog -> On -> confirm On -> Off -> confirm Off -> clear confirmation.
+- The test/debug APK is built with the existing Android Debug certificate (no new certificate); `android:debuggable=true`; version 1.8.7 / 31. Generated pages and WASM change with the page code; the model manifest and 7 permissions are unchanged. No 1.8.7 source package or release manifest is generated; the official release remains 1.7.0.
+
+## 1.8.6 - 2026-12-31 | Web patch governance phase 2: label hooks and generator contract (test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**Tooling and maintainability (E-02)**
+- 31 visible-label replacements are now named injection hooks, bringing `PATCH_HOOKS` to 71; label replacements no longer use unconditional replace-all but validate the exact occurrence count through `apply_hook` (two labels are expected twice, the rest once), reporting the hook name on failure.
+- `test_web_patch.py` now checks the generator contract: hooks are unique and number 71, and the English mapping schema contains 97 `[Chinese, English]` pairs; deterministic generation, no CJK on the English page and script syntax checks remain.
+- The generated Chinese/English pages and both WASM files are byte-identical to the previous build (`index.html`/`index_en.html` hashes unchanged, `PATCH_TEST_OK`); app features, page content, model manifest and the 7 permissions are unchanged.
+
+## 1.8.5 - 2026-12-31 | Web patch governance phase 1: named injection hooks and i18n validation (test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**Tooling and maintainability (E-02)**
+- `tools/prepare_web_assets.py` now uses named injection hooks (`PATCH_HOOKS`/`apply_hook`) for 40 key patch points and requires an exact match count; errors include the hook name to make upstream upgrades easier to diagnose.
+- Loading the English-page i18n mapping now validates its schema (non-empty list, each entry `[Chinese, English]`, non-empty unique source strings); the generated page still must contain no CJK characters.
+- This is structural work only: **the generated Chinese/English pages are byte-identical** (`PATCH_TEST_OK`; `index.html` and `index_en.html` hashes unchanged); app features, page content, WASM, model manifest and the 7 permissions are unchanged.
+
+## 1.8.4 - 2026-12-31 | Test version increment: verify debug upgrade path (not release-signed)
+
+> This build is only for testing version updates and the upgrade path; app features are the same as 1.8.3. It is built with the same Android Debug certificate, issues no new certificate, is not a release-signed build, and cannot upgrade over official 1.7.0.
+
+**Version and distribution**
+- Version **1.8.4 / versionCode 28**; app Java, pages, WASM, model manifest and the 7 permissions are the same as 1.8.3.
+- Can verify the 1.8.3 debug -> 1.8.4 debug in-place upgrade (same Debug certificate); no release-signed APK, source package or release manifest is generated.
+
+## 1.8.3 - 2026-12-31 | Development debug build: test hardening and Linux external-WAV E2E fix
+
+> This version is currently provided only as a **development debug APK**, signed with a debug key and built with `android:debuggable`; it is not a release-signed build and cannot upgrade over the official 1.7.0. App features are unchanged from 1.8.2.
+
+**Tests and tooling**
+- **8 kHz resampling**: `PcmResamplerTest` adds blocked 8 kHz->16 kHz length, finite/range and 0.5 DC amplitude assertions, 12 in total; JVM total is 312.
+- **Emulator smoke**: `tools/android_smoke.py` expands to **111 UI actions**, adding download-manager Wi-Fi-only Off->On->Off, cache quota 300->150->300 MiB, and background recording policy Stop->Continue->Stop with summary/button/dialog and log checks.
+- **Linux external-WAV E2E**: fixes `e2e_web_test.py` not creating the long-audio sample directory when `--en-wav/--zh-wav` are used in a clean environment; WSL Ubuntu 22.04 passes `E2E_OK` with external 16 kHz SAPI fixtures.
+- **Debug build**: `build-apk.ps1` adds optional `-Debuggable` (`aapt2 link --debug-mode`) and names the artifact `TinyASR-Android-<version>-debug.apk`; default builds leave it off.
+
+**Compatibility**
+- Version **1.8.3 / versionCode 27**; app Java, pages, WASM, model manifest and the 7 permissions are unchanged; JVM **312**, UiText **633**. The 64-item real-device checklist still requires physical hardware.
 
 ## 1.8.2 - 2026-12-30 | Privacy and security closeout: optional sensitive mode and legacy public log export removed
 

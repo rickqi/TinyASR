@@ -101,6 +101,19 @@ main > h1, main > .sub { display: none; }
   #out .tl-seg { grid-template-columns: 54px 1fr; gap: 2px 8px; }
   #out .tl-seg .tl-ts { padding: 4px 5px; }
 }
+/* ---- v1.8.7 local page history ---- */
+#tinyasrHistory { margin: 14px 2px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 10px 12px; font-size: 13px; color: var(--text); }
+#tinyasrHistory[hidden] { display: none !important; }
+#tinyasrHistory .th-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+#tinyasrHistory .th-title { font-weight: 600; font-size: 14px; color: var(--text); }
+#tinyasrHistory .th-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+#tinyasrHistory .th-empty { color: var(--muted); padding: 6px 0; }
+#tinyasrHistory .th-item { border-top: 1px dashed var(--line); padding: 9px 0; }
+#tinyasrHistory .th-item:first-child { border-top: 0; padding-top: 0; }
+#tinyasrHistory .th-meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; }
+#tinyasrHistory .th-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; max-height: 8.4em; overflow: hidden; }
+#tinyasrHistory .th-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#tinyasrHistory .th-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -684,6 +697,7 @@ function onWorker(ev) {
     status(`完成（${esc(langName(m.lang))}）：本机速度约为实时的 ${(1 / m.rtf).toFixed(1)} 倍。点击文字可从该处播放录音。`);
     busy(false);
     try { window.__tinyasrLastTranscription = { state: "done", lang: m.lang || "", text: (window.__tinyasrGetPlainText ? window.__tinyasrGetPlainText() : ""), timeline: (window.__tinyasrTimelineData ? window.__tinyasrTimelineData() : null), error: "" }; } catch (e) {}
+    try { if (window.__tinyasrMaybeSaveHistory) window.__tinyasrMaybeSaveHistory("file"); } catch (e) {}
   }
 }
 function busy(b) { ["mic", "model", "lang", "file"].forEach(id => $(id).disabled = b); }
@@ -926,6 +940,7 @@ function stopMic() {
   if (auto() && r.rec && !r.rec.cleared) finalCheck(r.rec);
   worker.postMessage({ type: "stop" });
   try { if (window.tinyasrAndroid && tinyasrAndroid.onRecordingStopped) tinyasrAndroid.onRecordingStopped(); } catch (e) {}
+  setTimeout(function () { try { if (window.__tinyasrMaybeSaveHistory) window.__tinyasrMaybeSaveHistory("live"); } catch (e) {} }, 1200);
   $("mic").textContent = "● 开始录音"; $("mic").classList.remove("on"); busy(false);
   status("已停止。");
   $("save").hidden = !recAudio.length;
@@ -1934,6 +1949,304 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
       });
     }, 300);
   };
+
+  // ---- v1.8.7: page-level multi-turn transcript history (local only, off by default) ----
+  (function () {
+    var KEY = "tinyasr.pageHistory.v1";
+    var MAX_ITEMS = 5;
+    var MAX_TEXT = 200000;
+    var MAX_SEGMENTS = 1000;
+    var items = [];
+    var enabled = false;
+    var panel = null, countEl = null, emptyEl = null, listEl = null;
+
+    function hlog(msg) { try { log("INFO", "history", msg); } catch (e) {} }
+    function hReadEnabled() {
+      try {
+        if (window.tinyasrAndroid && typeof tinyasrAndroid.isPageHistoryEnabled === "function") {
+          return !!tinyasrAndroid.isPageHistoryEnabled();
+        }
+      } catch (e) {}
+      return false;
+    }
+    function hCleanTimeline(t) {
+      var out = { paragraphs: [], segmentCount: 0 };
+      try {
+        var ps = (t && t.paragraphs) || [], total = 0;
+        for (var pi = 0; pi < ps.length && total < MAX_SEGMENTS; pi++) {
+          var p = ps[pi] || {}, src = p.segments || [], segs = [];
+          for (var si = 0; si < src.length && total < MAX_SEGMENTS; si++) {
+            var s = src[si] || {}, tx = String(s.text == null ? "" : s.text).slice(0, MAX_TEXT);
+            if (!tx.trim()) continue;
+            var a = Number(s.startMs), b = Number(s.endMs);
+            if (!isFinite(a) || a < 0) a = 0;
+            if (!isFinite(b) || b < a) b = a;
+            segs.push({ startMs: Math.round(a), endMs: Math.round(b), text: tx });
+            total++;
+          }
+          if (segs.length) out.paragraphs.push({
+            index: out.paragraphs.length,
+            startMs: segs[0].startMs,
+            endMs: segs[segs.length - 1].endMs,
+            segments: segs
+          });
+        }
+        out.segmentCount = total;
+      } catch (e) {}
+      return out;
+    }
+    function hLoad() {
+      var out = [];
+      try {
+        var raw = localStorage.getItem(KEY);
+        if (!raw) return out;
+        var data = JSON.parse(raw);
+        if (!Array.isArray(data)) return out;
+        for (var i = 0; i < data.length && out.length < MAX_ITEMS; i++) {
+          var r = data[i] || {};
+          if (typeof r.text !== "string" || !r.text.trim()) continue;
+          var t = r.timeline;
+          if (!t || typeof t !== "object" || !Array.isArray(t.paragraphs)) t = { paragraphs: [], segmentCount: 0 };
+          out.push({
+            time: isFinite(Number(r.time)) ? Number(r.time) : 0,
+            lang: typeof r.lang === "string" ? r.lang : "",
+            text: r.text.length > MAX_TEXT ? r.text.slice(0, MAX_TEXT) : r.text,
+            timeline: hCleanTimeline(t)
+          });
+        }
+      } catch (e) { hlog("load failed: " + e); return []; }
+      return out;
+    }
+    function hPersist() {
+      try { localStorage.setItem(KEY, JSON.stringify(items)); return true; }
+      catch (e) { hlog("save failed: " + e); return false; }
+    }
+    function hNowTimeline() {
+      try {
+        if (window.__tinyasrTimelineData) return hCleanTimeline(window.__tinyasrTimelineData());
+      } catch (e) {}
+      return { paragraphs: [], segmentCount: 0 };
+    }
+    function hCurrentLang(source) {
+      try {
+        if (source === "file" && window.__tinyasrLastTranscription && window.__tinyasrLastTranscription.lang) {
+          return String(window.__tinyasrLastTranscription.lang);
+        }
+      } catch (e) {}
+      try { if (typeof theLang === "function") { var l = theLang(); if (l) return String(l); } } catch (e) {}
+      try { if (typeof lastLang === "function") { var l2 = lastLang(); if (l2) return String(l2); } } catch (e) {}
+      try { var v = $("lang").value; if (v) return String(v); } catch (e) {}
+      return "";
+    }
+    function hStore(text, lang, source) {
+      if (!enabled) return false;
+      if (typeof text !== "string" || !text.trim()) return false;
+      var entry = {
+        time: Date.now(),
+        lang: lang || "",
+        text: text.slice(0, MAX_TEXT),
+        timeline: hNowTimeline()
+      };
+      items.unshift(entry);
+      if (items.length > MAX_ITEMS) items = items.slice(0, MAX_ITEMS);
+      if (!hPersist()) {
+        try { items.shift(); } catch (e) {}
+        render();
+        return false;
+      }
+      hlog("saved " + source + " chars=" + entry.text.length + " timeline=" + entry.timeline.segmentCount);
+      render();
+      return true;
+    }
+    function hSave(source) {
+      if (!enabled) return false;
+      var text = "";
+      try { text = window.__tinyasrGetPlainText ? window.__tinyasrGetPlainText() : ""; } catch (e) {}
+      return hStore(text, hCurrentLang(source), source || "");
+    }
+    function hClear() {
+      items = [];
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      render();
+      hlog("cleared");
+      return true;
+    }
+    function hSetEnabled(value) {
+      enabled = !!value;
+      render();
+      hlog("enabled=" + enabled);
+      return enabled;
+    }
+    function hTime(ms) {
+      var d = new Date(Number(ms) || 0);
+      if (!isFinite(d.getTime())) return "";
+      function p(n) { return n < 10 ? "0" + n : String(n); }
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+    function hLangName(code) {
+      if (!code) return "";
+      try { if (typeof langName === "function") return langName(code); } catch (e) {}
+      return code;
+    }
+    function hParas(rec) {
+      if (rec && rec.timeline && rec.timeline.paragraphs && rec.timeline.paragraphs.length) {
+        var out = [];
+        for (var pi = 0; pi < rec.timeline.paragraphs.length; pi++) {
+          var segs = (rec.timeline.paragraphs[pi] || {}).segments || [], words = [];
+          for (var si = 0; si < segs.length; si++) {
+            var s = segs[si] || {}, tx = String(s.text == null ? "" : s.text).trim();
+            if (!tx) continue;
+            var a = Number(s.startMs) || 0, b = Number(s.endMs) || 0;
+            words.push({ text: tx, start: a / 1000, end: Math.max(a, b) / 1000 });
+          }
+          if (words.length) out.push(words);
+        }
+        if (out.length) return out;
+      }
+      var parts = (rec && rec.text ? rec.text : "").split(/\n\s*\n/), fallback = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].trim()) fallback.push([{ text: parts[i], start: 0, end: 0 }]);
+      }
+      return fallback;
+    }
+    function hFill(index) {
+      var rec = items[index];
+      if (!rec) return false;
+      try { if (typeof recording !== "undefined" && recording) { hlog("fill refused while recording"); return false; } } catch (e) {}
+      var rebuilt = hParas(rec);
+      if (!rebuilt.length) return false;
+      try {
+        if (typeof clearText === "function") clearText();
+        paras = rebuilt;
+        openW = [];
+        tail = [];
+        paraSrc = rebuilt.map(function () { return null; });
+        if (typeof renderFrozen === "function") renderFrozen();
+        if (typeof show === "function") show();
+        if (window.__tinyasrUpdateCharCount) window.__tinyasrUpdateCharCount();
+        window.__tinyasrLastTranscription = { state: "done", lang: rec.lang || "", text: rec.text || "", timeline: rec.timeline || null, error: "" };
+        hlog("filled index=" + index + " chars=" + (rec.text || "").length);
+        return true;
+      } catch (e) { hlog("fill failed: " + e); return false; }
+    }
+    function hCopy(index) {
+      var rec = items[index];
+      if (!rec) return false;
+      try {
+        if (window.tinyasrAndroid && typeof tinyasrAndroid.copyHistoryText === "function") {
+          tinyasrAndroid.copyHistoryText(rec.text);
+          return true;
+        }
+      } catch (e) {}
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(rec.text).catch(function () {});
+          return true;
+        }
+      } catch (e) {}
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = rec.text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) { hlog("copy failed: " + e); return false; }
+    }
+    function hButton(label, cls, handler) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "th-btn " + cls;
+      b.textContent = label;
+      b.addEventListener("click", handler);
+      return b;
+    }
+    function render() {
+      if (!panel || !listEl || !emptyEl || !countEl) return;
+      var visible = enabled || items.length > 0;
+      panel.hidden = !visible;
+      if (!visible) {
+        countEl.textContent = "";
+        emptyEl.hidden = true;
+        listEl.textContent = "";
+        return;
+      }
+      countEl.textContent = items.length + " / " + MAX_ITEMS;
+      emptyEl.hidden = items.length > 0;
+      listEl.textContent = "";
+      for (var i = 0; i < items.length; i++) {
+        (function (idx) {
+          var rec = items[idx];
+          var row = document.createElement("div");
+          row.className = "th-item";
+          var meta = document.createElement("div");
+          meta.className = "th-meta";
+          meta.textContent = hTime(rec.time) + (rec.lang ? " · " + hLangName(rec.lang) : "");
+          var tx = document.createElement("div");
+          tx.className = "th-text";
+          tx.textContent = rec.text;
+          var acts = document.createElement("div");
+          acts.className = "th-actions";
+          acts.appendChild(hButton("复制", "th-copy", function () { hCopy(idx); }));
+          acts.appendChild(hButton("填入当前结果", "th-fill", function () { hFill(idx); }));
+          row.appendChild(meta);
+          row.appendChild(tx);
+          row.appendChild(acts);
+          listEl.appendChild(row);
+        })(i);
+      }
+    }
+    function buildPanel() {
+      try {
+        var out = document.getElementById("out");
+        if (!out || !out.parentNode) return;
+        var sec = document.createElement("section");
+        sec.id = "tinyasrHistory";
+        sec.hidden = true;
+        sec.setAttribute("aria-label", "转写历史（本机）");
+        var head = document.createElement("div");
+        head.className = "th-head";
+        var title = document.createElement("span");
+        title.className = "th-title";
+        title.textContent = "转写历史（本机）";
+        countEl = document.createElement("span");
+        countEl.className = "th-count";
+        head.appendChild(title);
+        head.appendChild(countEl);
+        emptyEl = document.createElement("div");
+        emptyEl.className = "th-empty";
+        emptyEl.textContent = "暂无历史";
+        listEl = document.createElement("div");
+        listEl.className = "th-list";
+        sec.appendChild(head);
+        sec.appendChild(emptyEl);
+        sec.appendChild(listEl);
+        out.parentNode.insertBefore(sec, out.nextSibling);
+        panel = sec;
+      } catch (e) { hlog("panel build failed: " + e); }
+    }
+
+    window.__tinyasrSetPageHistoryEnabled = hSetEnabled;
+    window.__tinyasrIsPageHistoryEnabled = function () { return enabled; };
+    window.__tinyasrRefreshPageHistory = function () { enabled = hReadEnabled(); items = hLoad(); render(); return enabled; };
+    window.__tinyasrMaybeSaveHistory = hSave;
+    window.__tinyasrGetPageHistory = function () { try { return JSON.stringify(items); } catch (e) { return "[]"; } };
+    window.__tinyasrGetPageHistoryEncoded = function () { try { return encodeURIComponent(JSON.stringify(items)); } catch (e) { return ""; } };
+    window.__tinyasrPageHistoryCount = function () { return items.length; };
+    window.__tinyasrClearPageHistory = hClear;
+    window.__tinyasrFillPageHistory = hFill;
+    window.__tinyasrCopyPageHistory = hCopy;
+
+    items = hLoad();
+    enabled = hReadEnabled();
+    buildPanel();
+    render();
+    hlog("init enabled=" + enabled + " items=" + items.length);
+  })();
 })();
 </script>
 </body>

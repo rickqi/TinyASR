@@ -19,6 +19,7 @@ public final class PcmResamplerTest {
         testDcAmplitudePreserved();
         testStreamingEqualsWholeBuffer();
         testNonIntegerRatio44100();
+        testUpsample8k();
         testNoNaNOrInfinite();
         System.out.println();
         System.out.println("PcmResamplerTest: passed=" + passed + " failed=" + failed);
@@ -123,6 +124,41 @@ public final class PcmResamplerTest {
             if (Float.isNaN(v) || Float.isInfinite(v) || Math.abs(v) > 1.0001f) { ok = false; break; }
         }
         check("32 kHz noisy input -> finite values within [-1,1]", ok);
+    }
+
+    private static void testUpsample8k() {
+        PcmResamplerBridge.reset();
+        final int rate = 8000;
+        int total = 0;
+        boolean finite = true;
+        for (int off = 0; off < rate; off += 800) { // 100 ms chunks
+            short[] chunk = new short[800];
+            for (int i = 0; i < chunk.length; i++) {
+                int idx = off + i;
+                chunk[i] = (short) Math.round(16384 * Math.sin(2 * Math.PI * 440 * idx / rate));
+            }
+            float[] out = PcmResamplerBridge.process(chunk, chunk.length, rate);
+            total += out.length;
+            for (float v : out) {
+                if (Float.isNaN(v) || Float.isInfinite(v) || Math.abs(v) > 1.0001f) {
+                    finite = false;
+                    break;
+                }
+            }
+        }
+        check("8 kHz 1 s -> ~16000 samples (got " + total + ")", total >= 15995 && total <= 16005);
+        check("8 kHz output finite and within [-1,1]", finite);
+
+        PcmResamplerBridge.reset();
+        short[] dc = new short[800]; // 100 ms at 8 kHz
+        Arrays.fill(dc, (short) 16384); // 0.5 full scale
+        float min = 1f, max = -1f;
+        for (int i = 0; i < 10; i++) {
+            float[] out = PcmResamplerBridge.process(dc, dc.length, rate);
+            for (float v : out) { if (v < min) min = v; if (v > max) max = v; }
+        }
+        check("8 kHz DC amplitude preserved (min=" + min + ", max=" + max + ")",
+                Math.abs(min - 0.5f) < 0.01f && Math.abs(max - 0.5f) < 0.01f);
     }
 
     // ---------------------------------------------------------------- helpers

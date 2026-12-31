@@ -3,10 +3,10 @@
 依据 GNU GPL v3 §5(a)，本文件记录本应用对上游受 GPL 许可文件的修改。
 
 - 修改者：TinyASR Android 项目（非官方 Android 封装）
-- 修改日期：2026-12-28 ～ 2026-12-30
+- 修改日期：2026-12-28 ～ 2026-12-31
 - 原始文件：`tinyasr/web/index.html`，来自 https://github.com/dkaraush/tinyasr 提交 `39021c5`（main 分支）
 - 原始文件位置：上游仓库 `web/index.html`；本应用修改产物位于 `app/src/main/assets/web/index.html`（简体中文）与 `app/src/main/assets/web/index_en.html`（English）
-- 可复现的修改脚本：`tools/prepare_web_assets.py` 对上游 `web/index.html` 逐项应用补丁、注入附加脚本/CSS 并写出中文产物；再由 `tools/web_i18n_en.json` 的 97 条有序替换把中文产物转换为英文产物（英文页不新增网络/算法逻辑）
+- 可复现的修改脚本：`tools/prepare_web_assets.py` 对上游 `web/index.html` 逐项应用补丁、注入附加脚本/CSS 并写出中文产物；再由 `tools/web_i18n_en.json` 的 101 条有序替换把中文产物转换为英文产物（英文页不新增网络/算法逻辑）
 - 原始文件本身在本仓库/分发包中未直接附带；请从上游仓库按上述提交获取原始版本以便对比。
 
 ## 修改内容
@@ -46,6 +46,10 @@
 
 
 26. **v1.7.0 工程加固（上游页面/WASM/模型清单/权限未改）**：未修改 `tinyasr/` 上游文件、生成的 `index.html`/`index_en.html`、WASM 与模型清单。新增 `.github/workflows/ci.yml`、`tools/android_lint.py`、`tools/fetch_ci_models.py` 及对应 Python 单元测试，并将构建/门禁脚本改为跨平台调用；应用 Java 行为无变化。
+27. **v1.8.0 日志缓存与分页、脱敏修复（上游页面/WASM/模型清单/权限未改）**：`DiagLog` 增加 `snapshot()` 增量缓存（正常追加只读新增尾部，轮转/截断/清空时重建；导出与报告复用）；`LogFilter` 增加分页查询（默认每页 100 条），`MainActivity` 日志对话框改为缓存分页显示、上一页/下一页与页码、搜索/清空分页状态、复制本页；`DiagnosticRedactor` 修复相对路径/文件名脱敏，脱敏导出同时处理报告 Structured events 与 `events.jsonl`。`UiText` 增至 583 条（575 中文文案 + 8 标点），`android_smoke.py` 扩至 93 次 UI 操作并校验导出 ZIP、脱敏、剪贴板与清空结果。`tinyasr/` 上游文件、生成的 `index.html`/`index_en.html`、WASM、模型清单与权限未改。
+28. **v1.8.1 下载与缓存体验（上游页面/WASM/模型清单/权限未改）**：新增纯 Java `DownloadProgress`（ETA 计算/时钟格式）与 `ModelNames`（41 个模型/组件的本地化名称）；`MainActivity` 下载管理器显示预计剩余时间、本地化名称、下载时间与校验状态，并为失败/取消/遗留暂停条目提供行内重试；`WebAssetServer` 新增 `retryDownload()`、缓存校验状态查询与 `NET_CAPABILITY_VALIDATED`/`NOT_SUSPENDED` 网络判定；`DownloadService` 通知使用本地化名称。`UiText` 629 条（621 中文文案 + 8 标点），JVM 测试 306 项；`tinyasr/` 上游文件、生成的 `index.html`/`index_en.html`、WASM、模型清单与权限未改。
+
+29. **v1.8.7 F-10 页面级多轮转写历史（上游页面逻辑增补；WASM/模型/权限未改）**：`prepare_web_assets.py` 在页面 helper 注入本机历史模块（IIFE）：使用 WebView `localStorage` 键 `tinyasr.pageHistory.v1`，最多 5 条；每条只保存时间、语种、文本与时间轴（文本上限 200,000 字符、时间轴上限 1,000 段），不保存音频；损坏/超限存储安全回退。文件转写完成（`filedone`）与实时停止（`stopMic` 后延时）通过 `window.__tinyasrMaybeSaveHistory` 自动保存；仅在开启时新增，关闭保留已有记录。新增结果下方历史面板（`#tinyasrHistory`），显示时间/语种/文本并提供“复制”“填入当前结果”；空态“暂无历史”，关闭且无记录时隐藏。新增页面 API：`__tinyasrSetPageHistoryEnabled`、`__tinyasrIsPageHistoryEnabled`、`__tinyasrRefreshPageHistory`、`__tinyasrMaybeSaveHistory`、`__tinyasrGetPageHistory`、`__tinyasrGetPageHistoryEncoded`、`__tinyasrPageHistoryCount`、`__tinyasrClearPageHistory`、`__tinyasrFillPageHistory`、`__tinyasrCopyPageHistory`。原生桥新增 `isPageHistoryEnabled` 与 `copyHistoryText`；`tools/web_i18n_en.json` 增至 101 条（新增页面历史文案），`tools/ui_i18n_en.json` 增至 643 条。v1.8.2–v1.8.6 页面/WASM 未改；v1.8.7 的 `index.html` 与 `index_en.html` 随 F-10 更新，WASM 仍未改。
 
 ## 本应用新增代码的许可
 

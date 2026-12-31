@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 TinyASR Android contributors
-"""Emulator smoke for TinyASR Android (v1.6.9, E-01; log/diagnostics UI expanded in v1.8.0).
+"""Emulator smoke for TinyASR Android (native shell; no network or model downloads).
 
 Covers the native shell without network or model downloads:
-  install/replace -> clear data -> cold start -> WebView capability preflight -> main page ->
-  skip onboarding -> open diagnostic log -> verify hint, paging, search, cached refresh, copy,
-  diagnostic download (cancel, unredacted, redacted, after clear), diagnostic share (cancel,
-  redacted and chooser), about, clear (cancel + confirm), close -> paste copied page into the
-  edit dialog to prove clipboard contents -> clean exit.
+  install/replace -> clear data -> grant notification permission (API 33+) -> cold start ->
+  WebView capability preflight -> main page -> skip onboarding -> open diagnostic log -> verify
+  hint, paging, search, cached refresh, copy, diagnostic download (cancel, unredacted, redacted,
+  after clear), diagnostic share (cancel, redacted and chooser), about, clear (cancel + confirm),
+  close -> paste copied page into the edit dialog to prove clipboard contents -> download manager
+  Wi-Fi-only and quota controls -> background recording policy Stop -> Continue -> Stop -> clean exit.
 
-It intentionally leaves transcription/download UI automation to Chrome E2E and manual device checks.
+It intentionally leaves real model downloads, transcription and -no-audio fallback automation to
+Chrome E2E and manual device checks.
 Requires only Python 3 stdlib, adb and (when --avd is used) the Android emulator.
 
 Examples:
@@ -428,6 +430,17 @@ class Smoke:
             12, "diagnostic Refresh button")
         return refresh, nodes
 
+    def open_menu_entry(self, en_prefix, zh_prefix, label, timeout=None):
+        timeout = self.args.timeout if timeout is None else timeout
+        menu, _ = self.wait_ui(lambda n: n["rid"] == PACKAGE + ":id/btn_logs",
+                               timeout, "menu button")
+        self.tap(menu)
+        item, _ = self.wait_ui(
+            lambda n: self.norm(n["text"]).startswith(en_prefix.lower())
+            or self.norm(n["text"]).startswith(zh_prefix),
+            timeout, label)
+        self.tap(item)
+
     def wait_log_dialog(self, timeout=12):
         return self.wait_nodes(
             lambda ns: self.find_button(ns, ["Refresh", "刷新"]) is not None
@@ -630,6 +643,17 @@ class Smoke:
         if rc != 0 or "Success" not in out:
             raise RuntimeError("pm clear failed: " + out[-500:])
         self.adb_cmd("logcat", "-c", timeout=20)
+        rc, sdk_out = self.adb_cmd("shell", "getprop", "ro.build.version.sdk", timeout=15)
+        try:
+            sdk = int(sdk_out.strip())
+        except ValueError:
+            sdk = 0
+        if sdk >= 33:
+            rc, out = self.adb_cmd("shell", "pm", "grant", PACKAGE,
+                                   "android.permission.POST_NOTIFICATIONS", timeout=20)
+            if rc != 0:
+                raise RuntimeError("pm grant POST_NOTIFICATIONS failed: " + out[-500:])
+            self.log("granted POST_NOTIFICATIONS for deterministic background-setting smoke")
 
         rc, out = self.adb_cmd("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=45)
         if rc != 0 or "Error" in out:
@@ -904,6 +928,205 @@ class Smoke:
         self.wait_nodes(lambda ns: self.find_button(ns, ["Close", "关闭"]) is None,
                         10, "edit dialog closed")
         time.sleep(0.5)
+
+        # ---- 10. Downloads & cache: Wi-Fi-only toggle and cache quota controls ----
+        def button_where(ns, pred):
+            for n in ns:
+                if "button" in (n.get("cls") or "").lower() and pred(n):
+                    return n
+            return None
+
+        def wifi_button(ns):
+            def pred(n):
+                t = self.norm(n["text"])
+                return (("wi" in t and "only" in t and (t.endswith("on") or t.endswith("off")))
+                        or ("仅" in t and "wi" in t and (t.endswith("开") or t.endswith("关"))))
+            return button_where(ns, pred)
+
+        def quota_button(ns):
+            def pred(n):
+                t = self.norm(n["text"])
+                return (t.startswith("limit ") or t.startswith("上限 ")) and "mib" in t
+            return button_where(ns, pred)
+
+        def summary_node(ns):
+            for n in ns:
+                t = self.norm(n["text"])
+                if t.startswith("used ") or n["text"].strip().startswith("已用 "):
+                    return n
+            return None
+
+        self.open_menu_entry("downloads & cache", "下载与缓存", "downloads & cache menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: wifi_button(ns) is not None and quota_button(ns) is not None
+                       and summary_node(ns) is not None,
+            10, "download manager controls")
+        initial_wifi = wifi_button(nodes)["text"]
+        if self.norm(initial_wifi).endswith("on") or initial_wifi.strip().endswith("开"):
+            raise RuntimeError("fresh download manager Wi-Fi-only default should be Off: %r" % initial_wifi)
+        summary = summary_node(nodes)["text"]
+        if "300" not in summary or not (self.norm(summary).endswith("off") or summary.strip().endswith("关")):
+            raise RuntimeError("unexpected initial download summary: %r" % summary)
+        self.log("download manager opened: %s" % summary)
+
+        self.tap(wifi_button(nodes))
+        nodes = self.wait_nodes(
+            lambda ns: wifi_button(ns) is not None
+                       and (self.norm(wifi_button(ns)["text"]).endswith("on")
+                            or wifi_button(ns)["text"].strip().endswith("开"))
+                       and summary_node(ns) is not None
+                       and (self.norm(summary_node(ns)["text"]).endswith("on")
+                            or summary_node(ns)["text"].strip().endswith("开")),
+            10, "Wi-Fi-only toggled On")
+        self.tap(wifi_button(nodes))
+        nodes = self.wait_nodes(
+            lambda ns: wifi_button(ns) is not None
+                       and (self.norm(wifi_button(ns)["text"]).endswith("off")
+                            or wifi_button(ns)["text"].strip().endswith("关"))
+                       and summary_node(ns) is not None
+                       and (self.norm(summary_node(ns)["text"]).endswith("off")
+                            or summary_node(ns)["text"].strip().endswith("关")),
+            10, "Wi-Fi-only toggled Off")
+        self.log("download manager Wi-Fi-only Off->On->Off verified with summary sync")
+
+        self.tap(quota_button(nodes))
+        nodes = self.wait_nodes(
+            lambda ns: self.find_text(ns, ["Limit 150 MiB", "上限 150 MiB"], contains=True) is not None,
+            10, "cache quota options")
+        option150 = self.find_text(nodes, ["Limit 150 MiB", "上限 150 MiB"], contains=True)
+        self.tap(option150)
+        nodes = self.wait_nodes(
+            lambda ns: quota_button(ns) is not None and "150" in quota_button(ns)["text"]
+                       and summary_node(ns) is not None and "150" in summary_node(ns)["text"],
+            10, "cache quota 150 MiB")
+        self.tap(quota_button(nodes))
+        nodes = self.wait_nodes(
+            lambda ns: self.find_text(ns, ["Limit 300 MiB", "上限 300 MiB"], contains=True) is not None,
+            10, "cache quota options for restore")
+        option300 = self.find_text(nodes, ["Limit 300 MiB", "上限 300 MiB"], contains=True)
+        self.tap(option300)
+        nodes = self.wait_nodes(
+            lambda ns: quota_button(ns) is not None and "300" in quota_button(ns)["text"]
+                       and summary_node(ns) is not None and "300" in summary_node(ns)["text"],
+            10, "cache quota restored to 300 MiB")
+        self.log("download manager cache quota 300->150->300 MiB verified")
+        close = self.find_button(nodes, ["Close", "关闭"])
+        if close is None:
+            raise RuntimeError("download manager Close button not found")
+        self.tap(close)
+        self.wait_nodes(
+            lambda ns: wifi_button(ns) is None
+                       and any(n["rid"] == PACKAGE + ":id/btn_logs" for n in ns),
+            10, "main screen after download manager")
+
+        # ---- 11. Background recording policy: Stop(default) -> Continue -> Stop ----
+        def policy_row(ns, key):
+            for n in ns:
+                t = self.norm(n["text"])
+                if key == "continue" and ("continue recording" in t or "继续录音" in t):
+                    return n
+                if key == "stop" and ("stop recording" in t or "停止录音" in t):
+                    return n
+            return None
+
+        def is_selected(row):
+            return row is not None and "✓" in (row["text"] or "")
+
+        self.open_menu_entry("recording & background settings", "录制与后台设置",
+                             "recording settings menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: policy_row(ns, "stop") is not None and policy_row(ns, "continue") is not None,
+            10, "recording settings options")
+        if not is_selected(policy_row(nodes, "stop")) or is_selected(policy_row(nodes, "continue")):
+            raise RuntimeError("fresh background policy should have Stop selected")
+
+        before_continue = self.log_count(r"background recording policy set to continue")
+        self.tap(policy_row(nodes, "continue"))
+        self.wait_log_count(r"background recording policy set to continue", before_continue,
+                            10, "background policy Continue")
+        self.open_menu_entry("recording & background settings", "录制与后台设置",
+                             "recording settings menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: policy_row(ns, "stop") is not None and policy_row(ns, "continue") is not None,
+            10, "recording settings after Continue")
+        if not is_selected(policy_row(nodes, "continue")) or is_selected(policy_row(nodes, "stop")):
+            raise RuntimeError("Continue background policy was not persisted in the settings dialog")
+
+        before_stop = self.log_count(r"background recording policy set to stop")
+        self.tap(policy_row(nodes, "stop"))
+        self.wait_log_count(r"background recording policy set to stop", before_stop,
+                            10, "background policy Stop")
+        self.open_menu_entry("recording & background settings", "录制与后台设置",
+                             "recording settings menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: policy_row(ns, "stop") is not None and policy_row(ns, "continue") is not None,
+            10, "recording settings after Stop")
+        if not is_selected(policy_row(nodes, "stop")) or is_selected(policy_row(nodes, "continue")):
+            raise RuntimeError("Stop background policy was not restored in the settings dialog")
+        close = self.find_button(nodes, ["Close", "关闭"])
+        if close is None:
+            raise RuntimeError("recording settings Close button not found")
+        self.tap(close)
+        self.wait_nodes(
+            lambda ns: policy_row(ns, "stop") is None
+                       and any(n["rid"] == PACKAGE + ":id/btn_logs" for n in ns),
+            10, "main screen after recording settings")
+        self.log("background policy verified: Stop(default) -> Continue -> Stop with dialog persistence")
+
+        # ---- 11. Page transcript history (local only, default off, toggle and clear confirmation) ----
+        def history_dialog_title(ns):
+            return any(self.norm(n["text"]) == "page transcript history (local only)"
+                       or (n["text"] or "").strip() == "页面转写历史（仅本机）" for n in ns)
+
+        def history_button(ns, en, zh):
+            return button_where(ns, lambda n: self.norm(n["text"]) == en.lower()
+                                or (n["text"] or "").strip() == zh)
+
+        def history_message(ns, en_text, zh_text):
+            return any(en_text in self.norm(n["text"]) or zh_text in (n["text"] or "") for n in ns)
+
+        self.open_menu_entry("page transcript history", "页面转写历史",
+                             "page transcript history menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: history_dialog_title(ns)
+                       and history_button(ns, "Turn on", "开启") is not None
+                       and history_button(ns, "Clear history", "清空历史") is not None
+                       and history_message(ns, "page transcript history is off", "页面转写历史已关闭"),
+            10, "page transcript history dialog (off)")
+        before_history_on = self.log_count(r"page history enabled")
+        self.tap(history_button(nodes, "Turn on", "开启"))
+        self.wait_log_count(r"page history enabled", before_history_on, 10, "page history enabled")
+
+        self.open_menu_entry("page transcript history", "页面转写历史",
+                             "page transcript history menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: history_dialog_title(ns)
+                       and history_button(ns, "Close", "关闭") is not None
+                       and history_message(ns, "page transcript history is on", "页面转写历史已开启"),
+            10, "page transcript history dialog (on)")
+        before_history_off = self.log_count(r"page history disabled")
+        self.tap(history_button(nodes, "Close", "关闭"))
+        self.wait_log_count(r"page history disabled", before_history_off, 10, "page history disabled")
+
+        self.open_menu_entry("page transcript history", "页面转写历史",
+                             "page transcript history menu entry")
+        nodes = self.wait_nodes(
+            lambda ns: history_dialog_title(ns)
+                       and history_button(ns, "Clear history", "清空历史") is not None,
+            10, "page transcript history dialog before clear")
+        self.tap(history_button(nodes, "Clear history", "清空历史"))
+        nodes = self.wait_nodes(
+            lambda ns: any(self.norm(n["text"]) == "clear page history?"
+                           or (n["text"] or "").strip() == "清空页面历史？" for n in ns)
+                       and history_button(ns, "Clear", "清空") is not None
+                       and history_button(ns, "Cancel", "取消") is not None,
+            10, "page history clear confirmation")
+        self.tap(history_button(nodes, "Clear", "清空"))
+        self.wait_nodes(
+            lambda ns: any(n["rid"] == PACKAGE + ":id/btn_logs" for n in ns)
+                       and not any(self.norm(n["text"]) == "clear page history?" for n in ns),
+            10, "main screen after clearing page history")
+        self.log("page transcript history verified: default off -> On -> Off -> clear confirmation")
 
         # Exit with Back; verify a clean finishing lifecycle in the app log.
         self.adb_cmd("shell", "input", "keyevent", "4", timeout=20)

@@ -749,6 +749,7 @@ public class MainActivity extends Activity {
             pageFinished = true;
             maybeImportShared();
             maybeShowOnboarding();
+            applyPageHistoryEnabled(AppSettings.pageHistoryEnabled(MainActivity.this));
         }
 
         @Override
@@ -3249,8 +3250,9 @@ public class MainActivity extends Activity {
                 t("转写时间轴（复制带时间 / 导出 SRT、VTT）"),
                 t("录制与后台设置"),
                 t("隐私与安全（敏感模式）"),
-                t("识别上下文（热词 / 术语）") + (ctxSet ? t(" · 已设置") : ""),
+                t("页面转写历史（仅本机）"),
                 t("诊断日志（搜索 / 筛选 / 下载 / 分享）"),
+                t("识别上下文（热词 / 术语）") + (ctxSet ? t(" · 已设置") : ""),
                 t("开源许可与声明"),
                 t("隐私政策"),
                 t("界面语言（跟随系统 / 简体中文 / English）")
@@ -3265,16 +3267,74 @@ public class MainActivity extends Activity {
                         case 3: showTimelineMenu(); break;
                         case 4: showRecordingSettingsDialog(); break;
                         case 5: showPrivacySecurityDialog(); break;
-                        case 6: showRecognitionContextDialog(); break;
+                        case 6: showPageHistoryDialog(); break;
                         case 7: showLogsDialog(); break;
-                        case 8: showLicenseChooser(); break;
-                        case 9: showTextAssetDialog(t("隐私政策"), docAsset("PRIVACY")); break;
-                        case 10: showLanguageDialog(); break;
+                        case 8: showRecognitionContextDialog(); break;
+                        case 9: showLicenseChooser(); break;
+                        case 10: showTextAssetDialog(t("隐私政策"), docAsset("PRIVACY")); break;
+                        case 11: showLanguageDialog(); break;
                         default: break;
                     }
                 })
                 .setNegativeButton(t("关闭"), null)
                 .show();
+    }
+
+    /** v1.8.7: page-level transcript history (local only, off by default, up to 5 entries in the page). */
+    private void showPageHistoryDialog() {
+        final boolean enabled = AppSettings.pageHistoryEnabled(this);
+        new AlertDialog.Builder(this)
+                .setTitle(t("页面转写历史（仅本机）"))
+                .setMessage(enabled
+                        ? t("页面转写历史已开启。每条仅保存时间、语种、文本与时间轴，不保存音频；仅保存在本机，最多保留 5 条。关闭后已有记录不会自动删除。")
+                        : t("页面转写历史已关闭。已有记录仍保留在本机，可在菜单中查看或清空。"))
+                .setPositiveButton(enabled ? t("关闭") : t("开启"), (d, w) -> {
+                    final boolean next = !enabled;
+                    AppSettings.setPageHistoryEnabled(this, next);
+                    applyPageHistoryEnabled(next);
+                    DiagLog.i("ui", "page history " + (next ? "enabled" : "disabled"));
+                    toast(next ? t("已开启页面转写历史（仅本机）") : t("已关闭页面转写历史，已有记录保留"));
+                })
+                .setNeutralButton(t("清空历史"), (d, w) -> confirmClearPageHistory())
+                .setNegativeButton(t("取消"), null)
+                .show();
+    }
+
+    private void confirmClearPageHistory() {
+        new AlertDialog.Builder(this)
+                .setTitle(t("清空页面历史？"))
+                .setMessage(t("确定清空全部页面转写历史？此操作不可恢复。这些记录仅保存在本机。"))
+                .setPositiveButton(t("清空"), (d, w) -> {
+                    clearPageHistory();
+                    toast(t("历史已清空"));
+                })
+                .setNegativeButton(t("取消"), null)
+                .show();
+    }
+
+    private void applyPageHistoryEnabled(final boolean enabled) {
+        final WebView w = webView;
+        if (w == null) return;
+        w.post(() -> {
+            try {
+                w.evaluateJavascript("try { if (window.__tinyasrSetPageHistoryEnabled) window.__tinyasrSetPageHistoryEnabled("
+                        + (enabled ? "true" : "false") + "); } catch (e) {}", null);
+            } catch (Throwable ex) {
+                DiagLog.w("ui", "cannot sync page history setting: " + ex);
+            }
+        });
+    }
+
+    private void clearPageHistory() {
+        final WebView w = webView;
+        if (w == null) return;
+        w.post(() -> {
+            try {
+                w.evaluateJavascript("try { if (window.__tinyasrClearPageHistory) window.__tinyasrClearPageHistory(); } catch (e) {}", null);
+            } catch (Throwable ex) {
+                DiagLog.w("ui", "cannot clear page history: " + ex);
+            }
+        });
     }
 
     /**
@@ -4331,6 +4391,22 @@ public class MainActivity extends Activity {
                 final String detail = message;
                 runOnUiThread(() -> maybeShowPreparationFailure(detail));
             }
+        }
+
+        /** v1.8.7: page-level transcript history is stored locally and disabled by default. */
+        @JavascriptInterface
+        public boolean isPageHistoryEnabled() {
+            if (!trusted("isPageHistoryEnabled")) return false;
+            return AppSettings.pageHistoryEnabled(MainActivity.this);
+        }
+
+        /** v1.8.7: copy one history entry through the app's clipboard path. */
+        @JavascriptInterface
+        public void copyHistoryText(String text) {
+            if (!trusted("copyHistoryText")) return;
+            if (text == null) return;
+            final String value = text.length() > 200000 ? text.substring(0, 200000) : text;
+            runOnUiThread(() -> copyToClipboard(value, t("转写文字")));
         }
 
         /** v1.6.8: page engine/startup errors used to reach the file as INFO [page-status]; make them grep-able. */

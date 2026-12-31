@@ -123,6 +123,7 @@ def run_live_detect_tests(pw, args, en_wav, zh_wav):
                 page.evaluate("(v) => localStorage.setItem('tinyasr.lang', v)", saved_lang)
                 page.reload()
                 page.wait_for_function("document.getElementById('status').textContent.includes('准备就绪')", timeout=90000)
+            page.evaluate('window.__tinyasrSetPageHistoryEnabled(true)')
             ui_lang = page.evaluate('navigator.language')
             saved = page.evaluate("localStorage.getItem('tinyasr.lang')")
             started = time.time()
@@ -143,15 +144,24 @@ def run_live_detect_tests(pw, args, en_wav, zh_wav):
                     page.click('#mic')
                 except Exception:
                     pass
-            page.wait_for_timeout(300)
+            page.wait_for_timeout(1600)
             packs = sorted(set(pack_reqs))
             cjk = bool(re.search(r'[\u4e00-\u9fff]', plain))
             status = page.locator('#status').inner_text()
+            hist_count = page.evaluate('window.__tinyasrPageHistoryCount()')
+            hist_text = page.evaluate("""() => {
+                try {
+                    const a = JSON.parse(decodeURIComponent(window.__tinyasrGetPageHistoryEncoded()));
+                    return (a[0] && a[0].text) || '';
+                } catch (e) { return ''; }
+            }""")
+            hist_cjk = bool(re.search(r'[\u4e00-\u9fff]', hist_text))
             print(f'[{label}] locale={ui_lang} saved={saved} packs={packs} first_pack_sec='
                   f'{first_pack_sec if first_pack_sec is None else round(first_pack_sec, 2)} '
-                  f'chars={len(plain.strip())} cjk={cjk} status={status[:90]}')
+                  f'chars={len(plain.strip())} cjk={cjk} live_history={hist_count}/{len(hist_text.strip())}/{hist_cjk} status={status[:90]}')
             case_ok = (ui_lang == locale and saved == saved_lang and packs == [expect_pack]
-                       and len(plain.strip()) >= 8 and cjk == want_cjk and not errors)
+                       and len(plain.strip()) >= 8 and cjk == want_cjk and not errors
+                       and hist_count == 1 and len(hist_text.strip()) >= 8 and hist_cjk == want_cjk)
             if saved_lang is not None and (first_pack_sec is None or first_pack_sec > 4.0):
                 print(f'[{label}] saved-language preload was not immediate', file=sys.stderr)
                 case_ok = False
@@ -168,6 +178,9 @@ def run_live_detect_tests(pw, args, en_wav, zh_wav):
 
 def make_long_zh_sample(zh_wav, min_seconds=60.0):
     """Repeat the supplied Chinese fixture into a continuous >=60 s 16 kHz mono WAV for the live-commit test."""
+    # With --en-wav/--zh-wav, ensure_sample() returns without creating SAMPLE_DIR; create it here
+    # so external fixtures also work in a clean directory (e.g. Linux CI checkouts).
+    os.makedirs(SAMPLE_DIR, exist_ok=True)
     out = os.path.join(SAMPLE_DIR, 'long-zh-live.wav')
     with wave.open(zh_wav, 'rb') as src:
         if (src.getnchannels(), src.getsampwidth(), src.getframerate()) != (1, 2, 16000):
@@ -281,6 +294,16 @@ def main():
         page.goto(f'http://127.0.0.1:{args.port}/web/index.html')
         page.wait_for_function("document.getElementById('status').textContent.includes('准备就绪')", timeout=90000)
         print('boot:', page.locator('#status').inner_text())
+        # v1.8.7: page-level history is local only and off by default
+        hist0 = page.evaluate("""() => {
+            const p = document.getElementById('tinyasrHistory');
+            return { enabled: window.__tinyasrIsPageHistoryEnabled(), count: window.__tinyasrPageHistoryCount(),
+                     stored: localStorage.getItem('tinyasr.pageHistory.v1'), hidden: p ? p.hidden : null };
+        }""")
+        print('[history] initial:', hist0)
+        if not (not hist0['enabled'] and hist0['count'] == 0 and hist0['stored'] is None and hist0['hidden'] is True):
+            ok = False
+        page.evaluate('window.__tinyasrSetPageHistoryEnabled(true)')
         # v1.5.1: recognition context (hotwords/terms) set for this test run via the page hook
         page.evaluate("window.__tinyasrSetContext({title: 'TinyASR 热词', description: '离线语音识别测试', caption: 'Hello 测试', score: 2.0})")
         # v1.1.1/v1.2 UI checks: duplicate web headings hidden, Chinese model names, CSP meta,
@@ -443,7 +466,60 @@ def main():
         if not (isinstance(ctx, dict) and ctx.get('kind') == 'file' and ctx.get('titleChars') == 10
                     and ctx.get('descriptionChars') == 8 and ctx.get('captionChars') == 8
                     and abs(ctx.get('score', 0) - 2.0) < 1e-6):
-                ok = False
+            ok = False
+        # v1.8.7: both file transcriptions were saved locally, newest first, with timeline metadata only
+        hist = page.evaluate(r"""() => {
+            const items = JSON.parse(decodeURIComponent(window.__tinyasrGetPageHistoryEncoded()));
+            const p = document.getElementById('tinyasrHistory');
+            return { enabled: window.__tinyasrIsPageHistoryEnabled(), count: items.length, items,
+                     stored: localStorage.getItem('tinyasr.pageHistory.v1'),
+                     hidden: p ? p.hidden : null, rows: p ? p.querySelectorAll('.th-item').length : -1,
+                     title: p ? (p.querySelector('.th-title')?.textContent || '') : '',
+                     countLabel: p ? (p.querySelector('.th-count')?.textContent || '') : '' };
+        }""")
+        print(f'[history] after 2 file transcriptions: enabled={hist["enabled"]} count={hist["count"]} rows={hist["rows"]} title={hist["title"]!r}')
+        hist_items = hist['items']
+        if not (hist['enabled'] and hist['count'] == 2 and len(hist_items) == 2 and hist['stored']
+                and not hist['hidden'] and hist['rows'] == 2 and hist['title'] == '转写历史（本机）'
+                and hist['countLabel'] == '2 / 5'
+                and all(set(x.keys()) >= {'time', 'lang', 'text', 'timeline'} for x in hist_items)
+                and all(isinstance(x.get('timeline', {}).get('paragraphs'), list)
+                        and x.get('timeline', {}).get('segmentCount', 0) >= 1 for x in hist_items)
+                and hist_items[0].get('text', '').strip() and hist_items[1].get('text', '').strip()):
+            ok = False
+        # copy via the panel button (uses the native bridge when present; here a stub captures the text)
+        page.evaluate("""() => {
+            window.__historyCopied = '';
+            window.tinyasrAndroid = {
+                copyHistoryText: function (t) { window.__historyCopied = t; },
+                isPageHistoryEnabled: function () { return true; }
+            };
+        }""")
+        page.locator('#tinyasrHistory .th-item .th-copy').first.click()
+        hist_copied = page.evaluate('window.__historyCopied')
+        print(f'[history] copy button: {len(hist_copied or "")} chars')
+        if hist_copied != hist_items[0].get('text'):
+            ok = False
+        # fill an older entry into the current result and verify the visible transcript matches it
+        page.locator('#tinyasrHistory .th-item .th-fill').nth(1).click()
+        filled_text = page.evaluate('window.__tinyasrGetPlainText()')
+        norm = lambda s: re.sub(r'\s+', ' ', s or '').strip()
+        expected_old = norm(hist_items[1].get('text'))
+        print(f'[history] fill older entry: chars={len(filled_text or "")} matches={norm(filled_text) == expected_old}')
+        if not (filled_text.strip() and norm(filled_text) == expected_old):
+            ok = False
+        # turning history off keeps existing entries visible and blocks new saves
+        off_state = page.evaluate("""() => {
+            window.__tinyasrSetPageHistoryEnabled(false);
+            const p = document.getElementById('tinyasrHistory');
+            return { enabled: window.__tinyasrIsPageHistoryEnabled(), count: window.__tinyasrPageHistoryCount(),
+                     hidden: p.hidden, rows: p.querySelectorAll('.th-item').length,
+                     emptyHidden: p.querySelector('.th-empty')?.hidden };
+        }""")
+        print(f'[history] disabled with records: {off_state}')
+        if not (not off_state['enabled'] and off_state['count'] == 2 and not off_state['hidden']
+                and off_state['rows'] == 2 and off_state['emptyHidden']):
+            ok = False
         # v1.6.2: the diagnostic snapshot collects state/counts/errors but never transcript text.
         snap = page.evaluate("JSON.parse(window.__tinyasrDiagnosticSnapshot())")
         snap_text = page.evaluate("window.__tinyasrDiagnosticSnapshot()")
@@ -528,6 +604,52 @@ def main():
         print(f'[recovery] file transcription after recovery: state={after.get("state")} chars={len(after.get("text") or "")}')
         if not (after.get('state') == 'done' and (after.get('text') or '').strip()):
             ok = False
+        # v1.8.7: disabled history did not record the recovery transcription; reload keeps existing history
+        print('[history] after recovery with history off: count=%d' % page.evaluate('window.__tinyasrPageHistoryCount()'))
+        if page.evaluate('window.__tinyasrPageHistoryCount()') != 2:
+            ok = False
+        page.reload()
+        page.wait_for_function("document.getElementById('status').textContent.includes('准备就绪')", timeout=90000)
+        persisted = page.evaluate("""() => {
+            const p = document.getElementById('tinyasrHistory');
+            return { enabled: window.__tinyasrIsPageHistoryEnabled(), count: window.__tinyasrPageHistoryCount(),
+                     hidden: p ? p.hidden : null, rows: p ? p.querySelectorAll('.th-item').length : -1,
+                     title: p ? (p.querySelector('.th-title')?.textContent || '') : '' };
+        }""")
+        print('[history] after reload:', persisted)
+        if not (not persisted['enabled'] and persisted['count'] == 2 and persisted['hidden'] is False
+                and persisted['rows'] == 2 and persisted['title'] == '转写历史（本机）'):
+            ok = False
+        cleared = page.evaluate("""() => {
+            window.__tinyasrClearPageHistory();
+            const p = document.getElementById('tinyasrHistory');
+            return { count: window.__tinyasrPageHistoryCount(), stored: localStorage.getItem('tinyasr.pageHistory.v1'),
+                     hidden: p ? p.hidden : null, rows: p ? p.querySelectorAll('.th-item').length : -1 };
+        }""")
+        print('[history] cleared:', cleared)
+        if not (cleared['count'] == 0 and cleared['stored'] is None and cleared['hidden'] is True
+                and cleared['rows'] == 0):
+            ok = False
+        # native bridge semantics: enabled from settings, empty state visible; also applies on the English page
+        page.evaluate("""() => {
+            window.tinyasrAndroid = {
+                isPageHistoryEnabled: function () { return true; },
+                copyHistoryText: function (t) { window.__historyCopied = t; }
+            };
+            window.__tinyasrRefreshPageHistory();
+        }""")
+        native_on = page.evaluate("""() => {
+            const p = document.getElementById('tinyasrHistory');
+            return { enabled: window.__tinyasrIsPageHistoryEnabled(), hidden: p.hidden,
+                     title: p.querySelector('.th-title')?.textContent || '',
+                     empty: p.querySelector('.th-empty')?.textContent || '',
+                     emptyHidden: p.querySelector('.th-empty')?.hidden };
+        }""")
+        print('[history] native bridge enabled empty state:', native_on)
+        if not (native_on['enabled'] and not native_on['hidden'] and native_on['title'] == '转写历史（本机）'
+                and native_on['empty'] == '暂无历史' and not native_on['emptyHidden']):
+            ok = False
+        context.add_init_script("window.tinyasrAndroid = { isPageHistoryEnabled: function () { return true; }, copyHistoryText: function (t) { window.__historyCopied = t; } };")
         # v1.6.3: English page automated E2E (previously only contract-tested and device-tested manually).
         page.goto(f'http://127.0.0.1:{args.port}/web/index_en.html')
         page.wait_for_function("document.getElementById('status').textContent.startsWith('Ready')", timeout=90000)
@@ -539,12 +661,18 @@ def main():
             hooks: typeof window.__tinyasrDiagnosticSnapshot === 'function'
                 && typeof window.__tinyasrSimulateEngineError === 'function'
                 && typeof window.__tinyasrGetTimelineEncoded === 'function',
+            historyTitle: document.querySelector('#tinyasrHistory .th-title')?.textContent || '',
+            historyEmpty: document.querySelector('#tinyasrHistory .th-empty')?.textContent || '',
+            historyVisible: !(document.getElementById('tinyasrHistory')?.hidden),
             cjk: /[\\u4e00-\\u9fff]/.test(document.body.innerText || '')
         })""")
         print('[English-page] ui:', en_checks)
         if not (en_checks.get('title') == 'TinyASR Offline Transcription'
                 and 'Start recording' in en_checks.get('mic', '')
                 and en_checks.get('autoOption') and en_checks.get('hooks')
+                and en_checks.get('historyVisible')
+                and en_checks.get('historyTitle') == 'Transcript history (on this device)'
+                and en_checks.get('historyEmpty') == 'No history yet'
                 and en_checks.get('charCount') == '0 chars'):
             ok = False
         page.set_input_files('#file', en_wav)

@@ -631,5 +631,15 @@
   "关闭敏感模式": "Disable sensitive mode",
   "已开启敏感模式：禁止截屏和最近任务预览": "Sensitive mode enabled: screenshots and recent-app previews are blocked",
   "已关闭敏感模式": "Sensitive mode disabled",
-  "• 可选敏感模式（v1.8.2，默认关闭）：禁止截屏、录屏与最近任务预览\n": "• Optional sensitive mode (v1.8.2, off by default): blocks screenshots, screen recording and recent-app previews\n"
+  "• 可选敏感模式（v1.8.2，默认关闭）：禁止截屏、录屏与最近任务预览\n": "• Optional sensitive mode (v1.8.2, off by default): blocks screenshots, screen recording and recent-app previews\n",
+  "页面转写历史（仅本机）": "Page transcript history (local only)",
+  "页面转写历史已开启。每条仅保存时间、语种、文本与时间轴，不保存音频；仅保存在本机，最多保留 5 条。关闭后已有记录不会自动删除。": "Page transcript history is on. Each entry stores only the time, language, text and timeline, never audio; records stay on this device and up to 5 are kept. Existing records are not deleted when you turn it off.",
+  "页面转写历史已关闭。已有记录仍保留在本机，可在菜单中查看或清空。": "Page transcript history is off. Existing records remain on this device and can be viewed or cleared from the menu.",
+  "开启": "Turn on",
+  "已开启页面转写历史（仅本机）": "Page transcript history turned on (local only)",
+  "已关闭页面转写历史，已有记录保留": "Page transcript history turned off; existing records kept",
+  "清空历史": "Clear history",
+  "清空页面历史？": "Clear page history?",
+  "确定清空全部页面转写历史？此操作不可恢复。这些记录仅保存在本机。": "Clear all page transcript history? This cannot be undone. These records are stored only on this device.",
+  "历史已清空": "History cleared"
 }

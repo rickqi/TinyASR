@@ -1,6 +1,103 @@
 # Changelog
 
-Current version: **1.7.0** (versionCode 23)
+Current version: **1.8.7** (versionCode 31)
+
+Current version: **1.8.7** (versionCode 31)
+
+## 1.8.7 - 2026-12-31 | Page-level multi-turn transcript history (F-10; off by default, local only; test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**User-visible (F-10 page-level transcript history)**
+- The menu adds "Page transcript history (local only)", off by default. When enabled, finished Chinese/English file transcriptions and live recordings are saved automatically, keeping the 5 most recent entries. Each entry stores only time, language, text and timeline: **no audio, no network and no new permissions**. Data is written only to the page's `localStorage`.
+- The native dialog offers enable/disable and "Clear history" with a second confirmation. Disabling stops new saves but keeps existing entries visible in the page history panel; only clearing deletes them.
+- A history panel appears below the result (when enabled or when entries exist): each entry shows time, language and text with "Copy" and "Use as current result" actions; the empty state says "No history yet". The panel is hidden when disabled with no records.
+- Stored text and timeline are size-capped, corrupted storage falls back safely to an empty history, English UI strings are added, and the privacy text documents the local history data scope.
+
+**Verification and build**
+- `tools/e2e_web_test.py` adds F-10 checks: default off, two saved file transcriptions, copy, use as current result, retained entries with no new save while off, reload persistence, clear, native-bridge enabled empty state and English history labels; the live-recording E2E verifies one entry is saved after stopping.
+- `tools/android_smoke.py` adds the native menu flow: default-off dialog -> On -> confirm On -> Off -> confirm Off -> clear confirmation.
+- The test/debug APK is built with the existing Android Debug certificate (no new certificate); `android:debuggable=true`; version 1.8.7 / 31. Generated pages and WASM change with the page code; the model manifest and 7 permissions are unchanged. No 1.8.7 source package or release manifest is generated; the official release remains 1.7.0.
+
+## 1.8.6 - 2026-12-31 | Web patch governance phase 2: label hooks and generator contract (test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**Tooling and maintainability (E-02)**
+- 31 visible-label replacements are now named injection hooks, bringing `PATCH_HOOKS` to 71; label replacements no longer use unconditional replace-all but validate the exact occurrence count through `apply_hook` (two labels are expected twice, the rest once), reporting the hook name on failure.
+- `test_web_patch.py` now checks the generator contract: hooks are unique and number 71, and the English mapping schema contains 97 `[Chinese, English]` pairs; deterministic generation, no CJK on the English page and script syntax checks remain.
+- The generated Chinese/English pages and both WASM files are byte-identical to the previous build (`index.html`/`index_en.html` hashes unchanged, `PATCH_TEST_OK`); app features, page content, model manifest and the 7 permissions are unchanged.
+
+## 1.8.5 - 2026-12-31 | Web patch governance phase 1: named injection hooks and i18n validation (test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0.
+
+**Tooling and maintainability (E-02)**
+- `tools/prepare_web_assets.py` now uses named injection hooks (`PATCH_HOOKS`/`apply_hook`) for 40 key patch points and requires an exact match count; errors include the hook name to make upstream upgrades easier to diagnose.
+- Loading the English-page i18n mapping now validates its schema (non-empty list, each entry `[Chinese, English]`, non-empty unique source strings); the generated page still must contain no CJK characters.
+- This is structural work only: **the generated Chinese/English pages are byte-identical** (`PATCH_TEST_OK`; `index.html` and `index_en.html` hashes unchanged); app features, page content, WASM, model manifest and the 7 permissions are unchanged.
+
+## 1.8.4 - 2026-12-31 | Test version increment: verify debug upgrade path (not release-signed)
+
+> This build is only for testing version updates and the upgrade path; app features are the same as 1.8.3. It is built with the same Android Debug certificate, issues no new certificate, is not a release-signed build, and cannot upgrade over official 1.7.0.
+
+**Version and distribution**
+- Version **1.8.4 / versionCode 28**; app Java, pages, WASM, model manifest and the 7 permissions are the same as 1.8.3.
+- Can verify the 1.8.3 debug -> 1.8.4 debug in-place upgrade (same Debug certificate); no release-signed APK, source package or release manifest is generated.
+
+## 1.8.3 - 2026-12-31 | Development debug build: test hardening and Linux external-WAV E2E fix
+
+> This version is currently provided only as a **development debug APK**, signed with a debug key and built with `android:debuggable`; it is not a release-signed build and cannot upgrade over the official 1.7.0. App features are unchanged from 1.8.2.
+
+**Tests and tooling**
+- **8 kHz resampling**: `PcmResamplerTest` adds blocked 8 kHz->16 kHz length, finite/range and 0.5 DC amplitude assertions, 12 in total; JVM total is 312.
+- **Emulator smoke**: `tools/android_smoke.py` expands to **111 UI actions**, adding download-manager Wi-Fi-only Off->On->Off, cache quota 300->150->300 MiB, and background recording policy Stop->Continue->Stop with summary/button/dialog and log checks.
+- **Linux external-WAV E2E**: fixes `e2e_web_test.py` not creating the long-audio sample directory when `--en-wav/--zh-wav` are used in a clean environment; WSL Ubuntu 22.04 passes `E2E_OK` with external 16 kHz SAPI fixtures.
+- **Debug build**: `build-apk.ps1` adds optional `-Debuggable` (`aapt2 link --debug-mode`) and names the artifact `TinyASR-Android-<version>-debug.apk`; default builds leave it off.
+
+**Compatibility**
+- Version **1.8.3 / versionCode 27**; app Java, pages, WASM, model manifest and the 7 permissions are unchanged; JVM **312**, UiText **633**. The 64-item real-device checklist still requires physical hardware.
+
+## 1.8.2 - 2026-12-30 | Privacy and security closeout: optional sensitive mode and legacy public log export removed
+
+**Features and fixes**
+- **Optional sensitive mode (S-09)**: The menu adds "Privacy & security (sensitive mode)", off by default. When enabled, the main window sets `FLAG_SECURE`, blocking system screenshots and screen recording and hiding content from recent-app previews; disabling clears it immediately. Stored locally in SharedPreferences (`settings`, `secure_screen`); no network and no new permission. Screen casting or accessibility features may be affected on some devices.
+- **Legacy public log export removed (C-08)**: Removed the unused raw-log "save" code that wrote `tinyasr-log-*.txt` to public "Download/TinyASR/". Diagnostic logs remain available through download/share in "Diagnostic log" (sharing uses a private cache and a read-only URI grant), and copied log text goes only to the clipboard.
+
+**Verification and compatibility**
+- **JVM and contracts**: **309 JVM assertions** (`UiTextTest` adds 3 sensitive-mode/legacy-copy assertions for 41 total); `PATCH_TEST_OK`; pages and the 97 web replacements are unchanged; native mappings contain **633 entries** (625 Chinese texts + 8 punctuation helpers).
+- **Emulator and gate**: Android 15 ATD verified the privacy and security dialog toggle, persistence and the `FLAG_SECURE` window flag (see `TEST-REPORT.md`); Android Lint remains **0 error / 41 warning**; the 93-action log/diagnostics UI regression continues to pass; see `TEST-REPORT.md` for the complete temporary-key gate.
+- **Compatibility**: Version **1.8.2 / versionCode 26**; pages, WASM, model manifest and the 7 permissions are unchanged. The 64-item real-device checklist still requires physical hardware.
+
+## 1.8.1 - 2026-12-30 | Download and cache UX: ETA, inline retry, localized model names and verification state
+
+**Features and fixes**
+- **Download ETA**: the download manager estimates the remaining time from progress between two refreshes (hidden when the sample interval is under 400 ms or there is no progress) and shows it on the progress row as `m:ss` / `h:mm:ss`. Pure-Java `DownloadProgress`, with 16 new JVM assertions.
+- **Inline retry for failed entries**: failed, cancelled or leftover paused entries show a Retry button in the download manager. `WebAssetServer.retryDownload()` reuses the existing verification, resume, single-flight and quota pipeline without requiring a new page request, and updates state correctly on success, cache hit or failure.
+- **Localized model names**: active downloads, failed/paused entries, the cache list, delete confirmation, toasts and the foreground download notification now use localized language/component names (`ModelNames`, all 41 models/components in Chinese and English); unknown files fall back to the raw file name.
+- **Richer cache entries**: cached items show the localized name, size, download time (file modification time, `yyyy-MM-dd HH:mm`) and verification state (`.verified` matching the manifest SHA-256 shows Verified, otherwise Unverified).
+- **Validated network check**: `hasUsableNetwork()` now requires the active network to expose `NET_CAPABILITY_INTERNET`, `NET_CAPABILITY_VALIDATED` and `NET_CAPABILITY_NOT_SUSPENDED`, so unvalidated or suspended networks do not start a download.
+
+**Verification and compatibility**
+- **JVM and contracts**: **306 JVM assertions** (16 new `DownloadProgressTest` assertions and 5 new `UiTextTest` model-name assertions; `LogFilterTest` 44, `DiagnosticPackTest` 51); `PATCH_TEST_OK`; pages and the 97 web replacements are unchanged; native mappings contain **629 entries** (621 Chinese texts + 8 punctuation helpers).
+- **Host and emulator**: Android Lint stays at **0 errors / 41 warnings**; the 93-action log/diagnostic UI regression in `tools/android_smoke.py` passes; full release-gate results (reproducible build, APK checks, E2E, release tools) are in `TEST-REPORT.md`.
+- **Compatibility**: version **1.8.1 / versionCode 25**; pages, WASM, model manifest and the 7 permissions are unchanged. The 64-item real-device checklist still requires physical hardware.
+
+## 1.8.0 - 2026-12-30 | Log caching and paging, diagnostic redaction fixes, and full UI verification
+
+**Features and UX**
+- **Incremental log cache**: `DiagLog.snapshot()` caches the merged current/previous log and its parsed index. Normal appends read only the newly written tail; rotation, truncation, clearing or external modification triggers a full rebuild. `readAll()`, report building, download and sharing all reuse this snapshot instead of re-reading both segments each time.
+- **Paged log viewer**: the diagnostic log dialog shows 100 entries per page and puts only the current page's text into the `TextView`. It opens on the newest page, adds Previous / Next and a page indicator, and correctly disables the buttons at the first/last page. Search starts at page 1, clearing search returns to the newest page, and Refresh keeps the current paging mode.
+- **Copy current page**: the log dialog button is now "Copy page" and copies only the visible page. The emulator smoke pastes it into "Edit / paste text" and verifies the character count.
+
+**Fixes**
+- **Redaction gaps**: `DiagnosticRedactor` now replaces relative paths/filenames such as `Download/TinyASR/tinyasr-diagnostics-….zip` and `cache/diagnostics/…zip` with `<path>` as a whole. Redacted exports also redact Structured events in `report.txt` and `events.jsonl`. Model cache diagnostic names (e.g. `en-ru-uk.tzf.gz`) remain visible by the existing convention.
+
+**Verification and compatibility**
+- **JVM and contracts**: **285 JVM assertions** (`LogFilterTest` 44, `DiagnosticPackTest` 51, etc.); `PATCH_TEST_OK`; pages and the 97 web replacements are unchanged; native mappings contain **583 entries** (575 Chinese texts + 8 punctuation helpers).
+- **Host gate**: `JAVA_TESTS_OK`, `PATCH_TEST_OK`, `ANDROID_LINT_TESTS_OK passed=35`, `LINT_OK errors=0 warnings=41`, `CI_OK`.
+- **Emulator verification**: `tools/android_smoke.py` grew to **93 UI actions** on Android 15 ATD (API 35, WebView 124, en-US): log paging and edge states, search/clear, cached-refresh counters, Copy page plus clipboard paste, diagnostic download (cancel, unredacted, redacted 4-entry ZIP), diagnostic share (cancel, redacted plus system Chooser), About, Clear (cancel keeps 175 entries; confirm leaves 2; a later export has a 359-character log without `app process start`), Close and clean exit. Redacted bundles expose neither `Download/TinyASR` nor `tinyasr-diagnostics-` in the report, log, page or events.
+- **Compatibility**: version **1.8.0 / versionCode 24**; pages, WASM, model manifest and the 7 permissions are unchanged. The 64-item real-device checklist still requires physical hardware; see `TEST-REPORT.md` for full evidence.
 
 ## 1.7.0 - 2026-12-30 | Engineering hardening: hosted CI, cross-platform builds, and Android Lint
 

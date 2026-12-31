@@ -9,8 +9,8 @@
 
 | 字段 | 值 |
 |---|---|
-| 应用版本 / versionCode | 1.8.2 / 26（暂未正式签名，v2.0 前不推进）；最近正式签名发布 1.7.0 / 23 |
-| APK SHA-256 | 1.8.2 临时密钥验证构建 `29475e3fc116f5b7ff09cd91a177fb6b2289c675df858ecf4481e30a24f2a451`（1,071,903 字节，不可作为正式覆盖升级包）；最近正式签名 1.7.0 `b77e05b6fcc1ccfbc36c19198edcd8dc3e00626529f3a1e8c71c6e9fe314a942`（1,059,615 字节；见 `TEST-REPORT.md` §v1.7.0） |
+| 应用版本 / versionCode | 1.8.7 / 31（开发调试版，非正式签名；2026-12-31）；最近正式签名发布 1.7.0 / 23 |
+| APK SHA-256 | 1.8.7 开发调试 APK `6b691ce4d37b5dfe647c8c2381d41cbe82a0c3048f896cf1e1da806ebc7ed1a7`（1,084,193 字节；Android Debug 证书 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`，启用 `android:debuggable`，不可作为正式覆盖升级包）；保留 1.8.6 调试 APK `e76b075a…`、1.8.5 调试 APK `5abf0d6f…`、1.8.4 调试 APK `8d6902dd…`、1.8.3 调试 APK `a037e542…`（可覆盖升级到 1.8.7）；最近正式签名 1.7.0 `b77e05b6fcc1ccfbc36c19198edcd8dc3e00626529f3a1e8c71c6e9fe314a942`（1,059,615 字节；见 `TEST-REPORT.md` §v1.7.0） |
 | 设备型号 / 厂商 | |
 | Android 版本 / API | |
 | WebView 提供方 / 版本 | |
@@ -168,7 +168,7 @@ adb shell run-as com.tinyasr.mobile ls files/recordings   # 仅 debuggable 包�
 > 已知待办（不属于本清单的通过条件，但影响后续计划）：
 > 1) 下载通知、暂停/继续与空间检查已接入（v1.6.0）；真机通知权限拒绝/重新授权、后台/锁屏下载与真实磁盘不足仍待验证（D-D1～D-D6）；
 > 2) 识别上下文/热词偏置已接入（v1.5.1），但实际准确率增益与真实麦克风 start/replay 待真机验证（D-C2～D-C4）；
-> 3) 页面级多轮转写历史（默认关）未实现；已保存录音可保留最多 10 个转写版本（v1.5.0 已实现）；重新转写会替换页面当前结果；
+> 3) 页面级多轮转写历史（F-10，默认关、仅本机）已在 v1.8.7 实现并由 E2E/模拟器验证基础行为；已保存录音可保留最多 10 个转写版本（v1.5.0 已实现）；重新转写会替换页面当前结果；实体设备上的 TalkBack/200% 字体/小屏布局、复制与填入的完整系统交互、WebView 数据清理后的行为仍需真机验证；
 > 4) 多片段时单文件 SRT/VTT 仅导出当前片段；v1.5.0 新增“全部片段 ZIP”与“合并 SRT”（按片段顺序累加，段间固定 500 ms，不做静音对齐）；
 > 5) 界面语言自动检测与双语 UI（v1.6.1）：实体机系统语言/区域切换、手动切换阻止路径、英文完整文档与英文界面全流程待真机验证（D-I1～D-I5）；
 > 6) 长中文录音 WASM 崩溃修复与诊断包（v1.6.2）：真实长录音稳定性、引擎出错后麦克风释放/自动保存、Android 8–9 诊断包回退与真机英文诊断弹窗待验证（D-E1～D-E5）。
@@ -185,4 +185,6 @@ adb shell run-as com.tinyasr.mobile ls files/recordings   # 仅 debuggable 包�
 
 > 16) 下载与缓存体验（v1.8.1，versionCode 25，2026-12-30；临时密钥验证构建，待正式签名）：Android 15 ATD（API 35、WebView 124、1080×1920、en-US）实测下载管理器：Wi‑Fi 开关 Off→On→Off 时按钮与摘要同步；缓存上限 300→150→300 MiB 并恢复；使用仅本机临时 debuggable 验证构建与注入的 UI 测试缓存条目（非真实模型、不随包发布），列表显示 `Chinese (Simplified, Traditional) … Downloaded 2026-12-30 18:45 · Verified` 与 `Silero VAD (voice activity detection) … Downloaded 2026-12-30 18:46 · Unverified`；点击缓存条目弹出使用本地化名称的删除确认（已取消，未删除）。JVM 306 项（`DownloadProgressTest` 16、`UiTextTest` 新增 5 项模型名称断言）；完整门禁（临时密钥，副本中 `check_apk --cert-sha256` 使用临时证书指纹）通过，验证 APK 1,071,903 字节 / `b4d1b123…`（临时证书指纹 `5aa3633e…b2d6`）。**限制**：ATD 无网络，下载 ETA 的实时显示与失败条目行内重试的实时网络路径未在模拟器执行（ETA 算术由 JVM 断言覆盖，重试复用既有下载管线并通过编译/静态检查）；真机或联网环境仍需复验实际下载 ETA、暂停/继续/取消后的重试与移动网络/Wi‑Fi 切换。当前正式签名发布仍为 1.7.0；1.8.1 版本号/`CHANGELOG`/`CHANGES`/文档已更新，正式签名 APK 与 `dist/` 1.8.1 发布产物待补签。
 
-> 17) 隐私与安全收口（v1.8.2，versionCode 26，2026-12-30；临时密钥验证构建，未正式签名）：Android 15 ATD 实测“菜单 → 隐私与安全（敏感模式）”默认 Off；开启后日志写入 `sensitive screen mode enabled`，`dumpsys window windows` 中主窗口出现 `SECURE` 标志；`am force-stop` 后冷启动仍保留 `SECURE` 标志且再次打开对话框显示 On；关闭后日志写入 `sensitive screen mode disabled`、`SECURE` 标志消失且对话框恢复 Off。无头 ATD 的 `screencap` 在开启前后均为黑图，不能据此判断截屏拦截，因此以窗口标志与开关状态为准。旧版原始日志保存代码已删除（源码静态检索无 `DiagLog.export(` 或 `tinyasr-log-` 代码）；诊断包下载/分享回归由完整门禁中的 93 步日志/诊断 UI 冒烟覆盖。完整临时密钥门禁通过：JVM 309、UiText 633、E2E、可复现构建、APK 1,071,903 字节 / `29475e3f…`、Lint 0 error/41 warning、SPDX 67、源码包 177。用户反馈实体真机已安装 1.7 且运行正常、可获取日志；按用户决定暂不进行 adb 连接、推送或直接安装 APK，64 项真机清单继续暂缓。
+> 17) 隐私与安全收口（v1.8.2，versionCode 26，2026-12-30；临时密钥验证构建，未正式签名）：Android 15 ATD 实测“菜单 → 隐私与安全（敏感模式）”默认 Off；开启后日志写入 `sensitive screen mode enabled`，`dumpsys window windows` 中主窗口出现 `SECURE` 标志；`am force-stop` 后冷启动仍保留 `SECURE` 标志且再次打开对话框显示 On；关闭后日志写入 `sensitive screen mode disabled`、`SECURE` 标志消失且对话框恢复 Off。无头 ATD 的 `screencap` 在开启前后均为黑图，不能据此判断截屏拦截，因此以窗口标志与开关状态为准。旧版原始日志保存代码已删除（源码静态检索无 `DiagLog.export(` 或 `tinyasr-log-` 代码）；诊断包下载/分享回归由完整门禁中的 **111 步 UI 冒烟**覆盖（日志/诊断 + 下载管理器 Wi‑Fi/限额 + 后台策略 Stop/Continue）。完整临时密钥门禁通过：JVM **312**（含 `PcmResamplerTest` 12 的 8 kHz 断言）、UiText 633、E2E、可复现构建、APK 1,071,903 字节 / `29475e3f…`、Lint 0 error/41 warning、SPDX 67、源码包 177；测试补强无应用代码变更。用户反馈实体真机已安装 1.7 且运行正常、可获取日志；按用户决定暂不进行 adb 连接、推送或直接安装 APK，64 项真机清单继续暂缓。
+
+> 18) 页面级多轮转写历史（v1.8.7，versionCode 31，2026-12-31；开发调试版，非正式签名）：Android 15 ATD（API 35、WebView 124、en-US）通过 `tools/android_smoke.py` 验证“页面转写历史（仅本机）”菜单默认关闭、开启、确认开启、关闭、确认关闭与清空二次确认，`SMOKE_OK ... ui_actions=91`；`adb install -r` 从 1.8.6/30 覆盖升级至 1.8.7/31 成功，`firstInstallTime` 与 `settings.xml` 保留。主机 E2E 验证默认关闭/无存储、文件转写保存 2 条、实时录音各保存 1 条、复制、填入当前结果、关闭后保留且不新增、刷新后恢复、清空、原生桥开启空态与英文页面文案。**仍待真机**：TalkBack 朗读顺序与按钮可聚焦性、200% 字体与小屏/横屏下历史面板换行与滚动、系统剪贴板跨应用粘贴、关闭/清空弹窗的实体触摸与误触风险、系统清理 WebView 数据/升级/卸载后的 `localStorage` 行为、在真实长转写与多次实时录音下的上限淘汰与性能。这些不阻塞内部测试，但在实体设备执行前不得标记 64 项清单通过。

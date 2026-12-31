@@ -74,13 +74,25 @@
 
 - **下载与缓存体验（v1.8.1）**：下载管理器按刷新间隔估算剩余时间（ETA，样本不足或无进展时不显示）；失败、取消或遗留暂停的条目提供行内“重试”，复用原有校验/续传/单飞/配额流程；41 个模型/组件在下载列表、缓存列表、删除确认、提示与前台通知中使用中英文本地化名称；缓存条目显示本地化名称、大小、下载时间与校验状态（已校验/待校验）。网络下载要求活动网络同时具备 `NET_CAPABILITY_INTERNET`、`VALIDATED` 与 `NOT_SUSPENDED`。JVM **306 项**、UiText **629 条**；Android 15 ATD 实测 Wi‑Fi/缓存上限切换、本地化缓存列表、下载时间/校验状态与删除确认。临时密钥验证构建 **1,071,903 字节 / `b4d1b123…`** 已通过完整门禁；正式签名发布按维护安排延后至 v2.0 前。详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。
 
-- **隐私与安全收口（v1.8.2）**：菜单新增“隐私与安全（敏感模式）”，默认关闭；开启后为主窗口设置 `FLAG_SECURE`，阻止截屏、录屏并在最近任务预览中隐藏内容，设置保存在本机 `secure_screen` 偏好，不联网、不新增权限。移除不再有界面入口的旧版原始日志公共导出（不再生成公共“下载/TinyASR/”的 `tinyasr-log-*.txt`），仅保留用户主动的诊断包下载/分享与日志复制。JVM **309 项**、UiText **633 条**；Android 15 ATD 实测开关、状态持久化与 `SECURE` 窗口标志。临时密钥验证构建 **1,071,903 字节 / `29475e3f…`** 已通过完整门禁；正式签名发布按维护安排延后至 v2.0 前。详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。
+- **隐私与安全收口（v1.8.2）**：菜单新增“隐私与安全（敏感模式）”，默认关闭；开启后为主窗口设置 `FLAG_SECURE`，阻止截屏、录屏并在最近任务预览中隐藏内容，设置保存在本机 `secure_screen` 偏好，不联网、不新增权限。移除不再有界面入口的旧版原始日志公共导出（不再生成公共“下载/TinyASR/”的 `tinyasr-log-*.txt`），仅保留用户主动的诊断包下载/分享与日志复制。JVM **312 项**、UiText **633 条**；Android 15 ATD 实测敏感模式开关、状态持久化与 `SECURE` 窗口标志；后续测试补强将模拟器冒烟扩展至 **111 次 UI 操作**（下载管理器 Wi‑Fi/限额与后台策略 Stop↔Continue）。临时密钥验证构建 **1,071,903 字节 / `29475e3f…`** 已通过完整门禁。详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。
+
+- **开发调试版（v1.8.6，非正式签名，E-02 第二阶段）**：版本升至 1.8.6/30。`tools/prepare_web_assets.py` 把 31 个可见标签替换也纳入命名注入钩子（`PATCH_HOOKS` 共 71 个，标签替换按精确出现次数校验，不再无条件 replace-all）；`test_web_patch.py` 新增钩子唯一/数量与英文 i18n schema 契约检查；**生成的中文/英文页面字节保持不变**。继续使用既有 Android Debug 证书，**不签发新证书**；`android:debuggable=true`。`dist/` 保留 1.8.6、1.8.5、1.8.4、1.8.3 调试 APK；**不能覆盖安装正式版 1.7.0。** 详见下方“开发调试版”。
+- **开发调试版（v1.8.7，非正式签名，F-10 页面级多轮转写历史）**：版本升至 1.8.7/31。新增默认关闭的“页面转写历史（仅本机）”：开启后自动保存最近 5 条文件/实时转写记录（时间、语种、文本与时间轴，**不保存音频、不联网、不新增权限**，仅存页面 `localStorage`）；原生菜单支持开关与带确认的清空，结果下方历史面板支持复制与填入当前结果；关闭后已有记录仍保留。页面中英文文案、隐私政策与英文界面同步；E2E 新增文件与实时历史、复制/填入/关闭保留/刷新恢复/清空验证，Android 冒烟新增原生菜单流程。继续使用既有 Android Debug 证书（**不签发新证书**）；`android:debuggable=true`。`dist/` 保留 1.8.7、1.8.6、1.8.5、1.8.4、1.8.3 调试 APK；**不能覆盖安装正式版 1.7.0。** 详见下方“开发调试版”。
 
 ## 下载与安装
 
-### 最新验证构建（暂未正式签名）：1.8.2（versionCode 26）
+### 最新开发调试版（非正式签名）：1.8.7（versionCode 31）
 
-> 1.8.2 的源码、随包文档与完整临时密钥门禁验证已完成（验证构建见 [TEST-REPORT.md](TEST-REPORT.md) 顶部）。按维护安排，**正式签名发布延后至 v2.0 前，当前不推进也不作为待办提醒**；因此下面仍列出最近已签名的 1.7.0 安装包。临时验证构建使用不同签发证书，不能覆盖安装 1.7.0。
+> 2026-12-31：按用户决定**先不进行正式签名发布**，当前只提供开发调试 APK。正式签名待原发布密钥可用后再进行。调试包不能覆盖安装正式版 1.7.0。
+
+| 项目 | 内容 |
+|---|---|
+| 调试 APK | [dist/TinyASR-Android-1.8.7-debug.apk](dist/TinyASR-Android-1.8.7-debug.apk)（1,084,193 字节 / 1.03 MiB） |
+| SHA-256 | `6b691ce4d37b5dfe647c8c2381d41cbe82a0c3048f896cf1e1da806ebc7ed1a7` |
+| 保留的调试版 | [1.8.6](dist/TinyASR-Android-1.8.6-debug.apk)（`e76b075a…`，保留用于 1.8.6→1.8.7 升级验证）、[1.8.5](dist/TinyASR-Android-1.8.5-debug.apk)（`5abf0d6f…`）、[1.8.4](dist/TinyASR-Android-1.8.4-debug.apk)（`8d6902dd…`）、[1.8.3](dist/TinyASR-Android-1.8.3-debug.apk)（`a037e542…`） |
+| 签名 / 调试标志 | Android Debug 调试证书 SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`；`android:debuggable=true`（`aapt2 dump badging` 含 `application-debuggable`） |
+| 安装提示 | 与正式版 1.7.0 签名证书不同，**不能 `adb install -r` 覆盖**；请先卸载旧版或使用独立测试设备（会清除应用本地数据）。首次安装后为正常调试包；1.8.6 调试版→1.8.7 调试版已实测可直接覆盖升级并保留本机偏好（此前 1.8.3→1.8.4→1.8.5→1.8.6 亦同）。 |
+| 发布产物边界 | 未生成 1.8.7（及 1.8.6/1.8.5/1.8.4/1.8.3）源码包与发布清单；`dist/` 的正式签名发布包仍为 1.7.0。不签发新证书。调试构建验证见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。 |
 
 ### 最近已签名发布：1.7.0（versionCode 23）
 
@@ -101,7 +113,7 @@
 
 > 本版本新增（1.7.0）：工程与自动化加固——GitHub Actions 托管 CI（Windows/Ubuntu 主机门禁、Ubuntu 临时密钥 APK 冒烟）、跨平台构建/门禁脚本、无 Gradle 的 Android Lint（`ci.ps1 -WithLint`，当前 **0 error / 41 warning**）与固定校验的 CI 模型夹具下载器。应用功能与 v1.6.9 相同：离线模型导入、WebView 启动前能力预检与模拟器冒烟继续保留；JVM 仍为 **271 项**，`UiText` 仍为 579 条，发布工具单测 52 项，SPDX 62 个源码文件；页面、WASM、模型清单与 7 项权限未改。完整历史见 [CHANGELOG.md](CHANGELOG.md)，英文版见 [CHANGELOG_en.md](CHANGELOG_en.md)。
 
-> **v1.8.2 验证构建（2026-12-30，暂未正式签名）**：源码版本已升至 **1.8.2（versionCode 26）**，`CHANGELOG`/`CHANGES`、隐私政策与验证文档已同步；包含 v1.8.0 的日志缓存/分页/脱敏、v1.8.1 的下载 ETA/行内重试/本地化缓存，以及 v1.8.2 的可选敏感模式（`FLAG_SECURE`）与旧版原始日志公共导出移除。JVM **309**、UiText **633**、SPDX **67**、源码包 **177** 条目，Lint 0 error/41 warning；临时密钥验证构建通过完整门禁（`CI_OK version=1.8.2 (26) e2e=ok repro=identical release=ok`，APK **1,071,903 字节 / `29475e3f…`**，临时证书指纹 `9e822a3e…003f`，不可覆盖安装正式版）。按维护安排，正式签名发布延后至 v2.0 前；当前可安装的正式包仍为 1.7.0。详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。
+> **v1.8.2 验证构建（2026-12-30，暂未正式签名）**：源码版本已升至 **1.8.2（versionCode 26）**，`CHANGELOG`/`CHANGES`、隐私政策与验证文档已同步；包含 v1.8.0 的日志缓存/分页/脱敏、v1.8.1 的下载 ETA/行内重试/本地化缓存，以及 v1.8.2 的可选敏感模式（`FLAG_SECURE`）与旧版原始日志公共导出移除。JVM **312**、UiText **633**、SPDX **67**、源码包 **177** 条目，模拟器冒烟 **111 次 UI 操作**，Lint 0 error/41 warning；临时密钥验证构建通过完整门禁（`CI_OK version=1.8.2 (26) e2e=ok repro=identical release=ok`，APK **1,071,903 字节 / `29475e3f…`**，临时证书指纹 `9e822a3e…003f`，不可覆盖安装正式版）；WSL Ubuntu 22.04 以外部 SAPI WAV 夹具运行 Linux E2E 通过（`E2E_OK`），托管 E2E 与 macOS 仍待补。正式签名发布尚未进行；当前可安装的正式包仍为 1.7.0，另见上方最新开发调试版（1.8.7）。详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。
 
 ## 快速上手
 
@@ -194,7 +206,8 @@ python tools\test_release_artifacts.py
 python tools\release_artifacts.py --root .
 ```
 
-- 产物为 `dist/TinyASR-Android-1.7.0.apk`；`-CheckRepro` 在同机同工具链同签名密钥下验证两次构建 5 个阶段与最终 APK 字节一致（v1.7.0：1,059,615 字节 / `b77e05b6…`，37 个 ZIP 条目、7 项权限、23 个 Java 类）。第 6 步同时产出 `dist/TinyASR-Android-1.7.0-source.zip`（172 条目）与 `dist/TinyASR-Android-1.7.0-release.json`（SPDX 62 个源码文件、发布工具 52 项）；为避免包内文档自引用，源码包与发布清单自身的哈希只写入发布清单，不写入源码包内文档。
+- 上述命令行中的 `1.7.0`/`1.7.0 (23)` 为当前已签名正式发布包的示例；**默认构建版本已升至 1.8.7 / versionCode 31**。`-CheckRepro` 在同机同工具链同签名密钥下验证两次构建 5 个阶段与最终 APK 字节一致。正式发布第 6 步同时产出 `-source.zip` 与 `-release.json`（当前正式发布 1.7.0：APK 1,059,615 字节 / `b77e05b6…`，源码包 172 条目、SPDX 62 个源码文件、发布工具 52 项）；为避免包内文档自引用，源码包与发布清单自身的哈希只写入发布清单，不写入源码包内文档。
+- **开发调试构建（非正式签名）**：设置独立调试密钥库环境变量后运行 `powershell -NoProfile -ExecutionPolicy Bypass -File build-apk.ps1 -Debuggable`（默认 1.8.7/31），输出 `dist/TinyASR-Android-1.8.7-debug.apk`。该开关会追加 `aapt2 link --debug-mode`，使 `android:debuggable=true`；**绝不能使用原发布密钥进行可调试构建**。按 2026-12-31 用户规则，**每个版本递增后都生成并保留一份 `<version>-debug.apk` 与 `.sha256`**，复用既有 Android Debug 证书、不签发新证书，只用于测试。1.8.7 调试包两次构建一致（1,084,193 字节 / `6b691ce4…`，Debug 证书 `35b3914b…`），通过 APK 检查、JVM 312、扩展 E2E（F-10 历史与实时保存）、`PATCH_TEST_OK`（101 条 web 映射、643 条原生映射）与 Android 15 ATD 冒烟（91 次 UI 操作，含页面历史菜单流程）；1.8.6→1.8.7 覆盖升级与偏好保留已在 AVD 验证；详见 [TEST-REPORT.md](TEST-REPORT.md) 顶部。调试包不生成发布源码包/发布清单，也不能覆盖安装正式版 1.7.0。
 - **GitHub Actions 托管 CI（v1.7.0）**：`.github/workflows/ci.yml` 的 `host` 作业在 `windows-latest` 与 `ubuntu-latest` 上运行模型夹具下载、CI 辅助工具单测及 `tools/ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -WithLint`（Linux 跳过 E2E；Windows 仅在 Zira+Huihui 语音都存在时运行 E2E）；`apk-smoke` 在 Ubuntu 上用临时测试密钥构建 APK 并调用 `check_apk.py --cert-sha256` 校验，不使用发布密钥、不上传 APK。工作流权限为只读且不需要 Secret；首次托管运行（run [#9](https://github.com/rickqi/TinyASR/actions/runs/52721840366)，2026-12-30，提交 `bcdf130…`）三个作业均通过：Windows/Ubuntu host（Windows 因 runner 无 Zira+Huihui 语音跳过 E2E；Ubuntu 跳过 E2E）与 Ubuntu apk-smoke（临时测试密钥构建 + check_apk 校验，约 35 秒）；实际记录见 [Actions 运行记录](https://github.com/rickqi/TinyASR/actions/workflows/ci.yml) 与 [TEST-REPORT.md](TEST-REPORT.md)。
 - **Android Lint（v1.7.0）**：`tools/android_lint.py` 在无 Gradle 工程上通过临时 manifest 注入 minSdk 26/targetSdk 35，使用 SDK 独立 `lint` 分析源码、资源与平台 jar；Error/Fatal 失败、Warning 报告。`ci.ps1 -WithLint` 先运行 35 项包装器单测再运行 lint；报告写入 `build/lint/lint-results.txt` 与 `.xml`。当前 0 error / 41 warning，Warning 明细见 `TEST-REPORT.md` §v1.7.0。`-WithLint` 仍为可选，不改变默认六步。
 - `prepare_web_assets.py` 默认从本仓库同级的 `tinyasr/web` 读取上游页面与单线程 WASM（也可用 `--src/--out` 指定）；当前 WASM 由同级 `tinyasr/src/session.rs` 依次应用 `tools/patches/tinyasr-session-overdue.patch`（v1.6.2）与 `tools/patches/tinyasr-session-commit.patch`（v1.6.6）后，用 `web/build.sh` 的单线程命令重编（仅 `tinyasr.wasm` 与 `tinyasr-relaxed.wasm`；`tinyasr-mt*` 未改）。`ci.ps1` 默认从同级 `tinyasr/models` 取模型（`-ModelsDir` 可覆盖；无模型时 `-SkipE2e`），并从同级 `tinyasr` 收集源码包所需的上游源码快照（`-UpstreamDir` 可覆盖；`-SkipReleaseArtifacts` 可跳过第 6 步，需自行保证发布合规检查）。页面补丁规则与契约测试需与上游版本同步维护，详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。

@@ -1,6 +1,123 @@
-# TinyASR Android 构建与验证记录（当前源码 v1.8.2，验证构建）
+# TinyASR Android 构建与验证记录（当前源码 v1.8.7，开发调试版）
 
-> **当前节奏（2026-12-30 用户决定）**：v2.0 前不提示、不推进正式签名发布；实体真机已安装 1.7 且运行正常、可获取日志，暂不进行 adb 连接、推送或直接安装 APK。以下“待正式签名/待补签/真机待验证”为状态记录，不作为当前待办提醒。
+> **当前节奏（2026-12-31 用户决定）**：暂不进行正式签名发布，只提供开发调试 APK（复用既有 Android Debug 证书、`android:debuggable=true`；不签发新证书）；**每个版本递增后生成并保留一份 `dist/TinyASR-Android-<version>-debug.apk` 与 `.sha256`，只用于测试**。正式签名待原发布密钥可用后再进行。实体真机已安装 1.7 且运行正常、可获取日志，仍不进行实体设备 adb 连接、推送或直接安装 APK；64 项真机验证暂缓。以下历史段落中的“延后至 v2.0 前”为当时记录。
+
+## v1.8.7 F-10 页面级多轮转写历史与测试版（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`。F-10 首次落地用户可见功能：默认关闭、仅本机、最多 5 条的页面级转写历史。页面与 APK 字节随功能变化；未生成 1.8.7 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动与验证（2026-12-31）
+
+- **F-10 页面级多轮转写历史**：`tools/prepare_web_assets.py` 在页面 helper 中新增本机历史模块，键 `tinyasr.pageHistory.v1`，最多 5 条。每条仅保存时间、语种、文本与时间轴（文本上限 200,000 字符、时间轴上限 1,000 段），不保存音频；损坏/超限数据安全回退。开启时在文件转写完成和实时停止后自动保存；关闭时只停止新增，已有记录保留并继续在面板显示；清空才删除。页面结果下方新增历史面板（已开启或有记录时显示），支持“复制”“填入当前结果”与“暂无历史”空态；无新权限、无网络请求。
+- **原生菜单与桥接**：`AppSettings` 新增 `page_history`（默认 `false`）；`MainActivity` 菜单新增“页面转写历史（仅本机）”，弹窗支持开启/关闭与带二次确认的“清空历史”；`NativeBridge` 新增 `isPageHistoryEnabled()` 与 `copyHistoryText()`（受信页面校验、长度上限、走应用剪贴板路径）。菜单顺序调整后历史入口位于首屏可见区，并保留“诊断日志”在首屏可见区（两者均经 AVD 冒烟实际点击验证）。
+- **文案与隐私**：`tools/ui_i18n_en.json` 增加 10 条原生历史文案并重新生成 `UiText.java`（共 **643 条**：635 中文文案 + 8 标点）；`tools/web_i18n_en.json` 增加 4 条页面历史文案（共 **101 条**），英文页仍无 CJK；`PRIVACY.md`/`PRIVACY_en.md` 补充本机历史范围、存储位置与清除方式，包内副本同步。
+- **主机测试**：`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射、页面与 WASM 重新生成一致）；JVM **312** 项（`JAVA_TESTS_OK`）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；Android Lint `LINT_OK errors=0 warnings=41 issues=41`（与既有基线一致）。
+- **E2E（`E2E_OK`）**：默认关闭/无存储/面板隐藏；英文与中文文件转写各保存 1 条（共 2 条，时间/语种/文本/时间轴齐全）；面板复制与填入旧记录成功；关闭后已有 2 条仍显示且恢复重转写不新增；页面刷新后历史仍可恢复；清空后计数 0、存储键删除、面板隐藏；原生桥开启空态与英文页面历史文案通过。实时录音 3 个场景停止后各保存 1 条（与各场景语种/CJK 预期一致）；`live-long-zh-commit` 采得 5 段时间轴。英文文件转写 97 字符/3 句，中文文件转写 38 字符/2 句。
+- **页面产物**：`index.html` **122,000 字节 / `dbe933e0badbb04b188231d7ac4794f963c8db3f9d455afdc9654508ed699e15`**；`index_en.html` **121,705 字节 / `530ff978f2bc3058f041298bff027cb95c0b068368feb805d686e05ca7763691`**；`PATCH_TEST_OK` 记录同值。两个 WASM 未改：`tinyasr.wasm` `6963555c…`、`tinyasr-relaxed.wasm` `68450da6…`。
+- **构建**：连续两次执行 `build-apk.ps1 -Debuggable`（默认 1.8.7/31，签名密钥为既有仓库外 Android Debug 密钥库）：两次产物均为 **1,084,193 字节 / `6b691ce4d37b5dfe647c8c2381d41cbe82a0c3048f896cf1e1da806ebc7ed1a7`**，字节一致；`apksigner` v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（与 1.8.3–1.8.6 相同，未生成新证书）。
+- **调试标志与 APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='31'`、`versionName='1.8.7'`、7 项权限；`check_apk.py --version-name 1.8.7 --version-code 31 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK apk=... size=1084193 sha256=6b691ce4... entries=37`；包内文档与源码一致，Debug 证书未变。
+- **调试版覆盖升级（Android 15 ATD）**：先还原 AVD 为 1.8.6 调试包（versionCode 30），`firstInstallTime` 为 2026-12-31 09:12:15；执行 `adb install -r dist/TinyASR-Android-1.8.7-debug.apk` 返回 `Success`，升级后 versionCode 31 / versionName 1.8.7；`firstInstallTime` 仍为 **2026-12-31 09:12:15**；`settings.xml` 的 `onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop` 前后一致；MainActivity 正常前台启动。验证期间曾为排查菜单顺序重建并重新执行该升级流程。
+- **模拟器冒烟**：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`；原有日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器 Wi‑Fi 与缓存上限/后台策略 Stop→Continue→Stop/干净退出全部通过，并新增“页面转写历史：默认关闭 → 开启 → 确认开启 → 关闭 → 确认关闭 → 清空确认”菜单流程。动作计数随日志条目/分页与新增流程变化，检查项以脚本日志为准。
+- **未执行/限制**：未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.7 源码包/发布清单；未在实体真机安装（64 项仍暂缓）；真实 TalkBack 与 200% 字体小屏走查未在实体设备执行（仅保留原有待办）；未重新生成 Lint baseline（当前仍 0 error / 41 warning）。E-02 剩余上游 i18n 化未完成；调试包仅用于内部测试。
+
+## v1.8.6 E-02 第二阶段与测试版（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用功能与 1.8.5 相同。E-02 第二阶段把可见标签替换纳入命名钩子并补充生成器契约；生成页面字节不变；未生成 1.8.6 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动与验证（2026-12-31）
+
+- **Web 补丁治理（E-02 第二阶段）**：`tools/prepare_web_assets.py` 将 31 个可见标签替换纳入 `label_hooks`，每个标签通过 `apply_hook` 校验精确出现次数（其中 `Transcribing…` 与 `"Microphone: "` 按实际预期为 2 次，其余为 1 次），不再使用无条件的 `html.replace` 替换；`PATCH_HOOKS` 共 71 个（40 个关键钩子 + 31 个标签钩子）。`tools/test_web_patch.py` 新增 2 项生成器契约：71 个钩子唯一、英文映射 schema 为 97 条 `[中文, English]`。生成的中文/英文页面与 WASM 字节保持不变：`index.html` `d244edd66de52f939efa20d281477f19d24606e9319cd648dd26ace6682b30d2`、`index_en.html` `f8630f8887c3fb6d38bb30bc4499b3e4a584b1e0bad869723d80f20795bc328a`；`PATCH_TEST_OK`。
+- **构建**：连续两次执行 `build-apk.ps1 -Debuggable`（默认 1.8.6/30，签名密钥为既有仓库外 Android Debug 密钥库）：两次产物均为 **1,076,001 字节 / `e76b075a81e0c400c48d2ddc631162690427e63ad3e009f2e29394b348704d79`**，字节一致；`apksigner` v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（与 1.8.3–1.8.5 相同，未生成新证书）。
+- **调试标志与 APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='30'`、`versionName='1.8.6'`、7 项权限；`check_apk.py --version-name 1.8.6 --version-code 30 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK ... size=1076001 sha256=e76b075a... entries=37`。
+- **主机测试**：`PATCH_TEST_OK`（页面哈希不变，另通过“web patch hooks are unique (71 named hooks)”与“web i18n mapping schema valid (97 [zh,en] pairs)”两项新契约）；`JAVA_TESTS_OK` JVM **312**；`E2E_OK`（英文 97 字/3 句、中文 38 字/2 句、实时检测 3 项、`live-long-zh-commit` 86 字/5 段）；`RELEASE_ARTIFACT_TESTS_OK passed=52`。
+- **调试版覆盖升级（Android 15 ATD）**：AVD 原有 1.8.5 调试包（versionCode 29，`firstInstallTime` 2026-12-31 09:12:15）；执行 `adb install -r dist/TinyASR-Android-1.8.6-debug.apk` 返回 `Success`，升级后 versionCode 30 / versionName 1.8.6，`firstInstallTime` 仍为 2026-12-31 09:12:15；`settings.xml` 的 `onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop` 保持；MainActivity 前台启动正常。日志：`build/verification/upgrade-1.8.5-to-1.8.6-debug.log`。
+- **模拟器冒烟**：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=111`；日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器 Wi‑Fi 与缓存上限/后台策略 Stop→Continue→Stop/干净退出均通过。
+- **未执行/限制**：未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.6 源码包/发布清单；未在实体真机安装（64 项仍暂缓，不连接实体设备）；本轮未重跑 Lint（仅改 `tools/prepare_web_assets.py` 与 `tools/test_web_patch.py`，应用 Java/页面内容/资源/清单未改）。E-02 剩余上游 i18n 化未完成；调试包仅用于内部测试。
+
+## v1.8.5 E-02 第一阶段与测试版（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用功能与 1.8.4 相同。E-02 第一阶段只治理 `tools/prepare_web_assets.py`，不改变生成页面字节；未生成 1.8.5 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动与验证（2026-12-31）
+
+- **Web 补丁治理（E-02 第一阶段）**：`tools/prepare_web_assets.py` 为 40 个关键补丁点引入命名注入钩子（`PATCH_HOOKS`/`apply_hook`），精确校验每个锚点的匹配次数，失败信息包含钩子名；`make_english_page()` 通过 `load_web_i18n_pairs()` 校验 `tools/web_i18n_en.json` 的 schema（非空列表、每项 `[中文, English]`、源字符串非空且不重复），仍禁止英文页面含 CJK。生成结果与上一版字节一致：`index.html` SHA-256 `d244edd66de52f939efa20d281477f19d24606e9319cd648dd26ace6682b30d2`、`index_en.html` `f8630f8887c3fb6d38bb30bc4499b3e4a584b1e0bad869723d80f20795bc328a`，两个 WASM 哈希也不变；`PATCH_TEST_OK`。剩余 E-02（进一步锚点收敛/上游 i18n 化）未完成。
+- **构建**：连续两次执行 `build-apk.ps1 -Debuggable`（默认 1.8.5/29，签名密钥为既有仓库外 Android Debug 密钥库）：两次产物均为 **1,076,001 字节 / `5abf0d6fc1a2070e9092ff3dfcb681c1fddcc2b78a773ea3a63eb0959a3673d2`**，字节一致；`apksigner` v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（与 1.8.3/1.8.4 相同，未生成新证书）。
+- **调试标志与 APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='29'`、`versionName='1.8.5'`、7 项权限；`check_apk.py --version-name 1.8.5 --version-code 29 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK ... size=1076001 sha256=5abf0d6f... entries=37`。
+- **主机测试**：`PATCH_TEST_OK`；`JAVA_TESTS_OK` JVM **312**；`E2E_OK`（英文 97 字/3 句、中文 38 字/2 句、实时检测 3 项、`live-long-zh-commit` 84 字/5 段）；`RELEASE_ARTIFACT_TESTS_OK passed=52`。
+- **调试版覆盖升级（Android 15 ATD）**：AVD 原有 1.8.4 调试包（versionCode 28，`firstInstallTime` 2026-12-31 09:12:15）；执行 `adb install -r dist/TinyASR-Android-1.8.5-debug.apk` 返回 `Success`，升级后 versionCode 29 / versionName 1.8.5，`firstInstallTime` 仍为 2026-12-31 09:12:15；`settings.xml` 的 `onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop` 保持；MainActivity 冷启动 `Status: ok`。日志：`build/verification/upgrade-1.8.4-to-1.8.5-debug.log`。
+- **模拟器冒烟**：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=111`；日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器 Wi‑Fi 与缓存上限/后台策略 Stop→Continue→Stop/干净退出均通过。
+- **未执行/限制**：未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.5 源码包/发布清单；未在实体真机安装（64 项仍暂缓，不连接实体设备）；本轮未重跑 Lint（仅改 `tools/prepare_web_assets.py`，应用 Java/页面内容/资源/清单未改）。调试包仅用于内部测试，不应作为最终用户发布包。
+
+## v1.8.4 测试版递进（2026-12-31，非正式签名）
+
+> 本版仅用于验证版本递增与调试版覆盖升级；应用功能与 1.8.3 相同，**复用既有 Android Debug 证书，不签发新证书**，继续 `android:debuggable=true`。产物 `dist/TinyASR-Android-1.8.4-debug.apk`；保留 1.8.3 调试 APK。未生成 1.8.4 源码包/发布清单；正式发布物仍为 1.7.0。
+
+### 构建与验证（2026-12-31）
+
+- **构建**：连续两次执行 `build-apk.ps1 -Debuggable`（默认 1.8.4/28，签名密钥为既有仓库外 Android Debug 密钥库）：两次产物均为 **1,071,905 字节 / `8d6902dd43ca230a098ff41b87a43da129b38ab569a13e3907c0658f932ec671`**，字节一致；`apksigner` v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（与 1.8.3 相同，未生成新证书）。
+- **调试标志与 APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='28'`、`versionName='1.8.4'`、7 项权限；`check_apk.py --version-name 1.8.4 --version-code 28 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK ... size=1071905 sha256=8d6902dd... entries=37`。
+- **主机测试**：`PATCH_TEST_OK`（页面哈希不变）；`JAVA_TESTS_OK` JVM **312**；`E2E_OK`（英文 97 字/3 句、中文 38 字/2 句、实时检测 3 项、`live-long-zh-commit` 82 字/5 段）；`RELEASE_ARTIFACT_TESTS_OK passed=52`。
+- **调试版覆盖升级（Android 15 ATD）**：AVD 原有 1.8.3 调试包（versionCode 27，`firstInstallTime` 2026-12-31 09:12:15）；执行 `adb install -r dist/TinyASR-Android-1.8.4-debug.apk` 返回 `Success`，升级后 versionCode 28 / versionName 1.8.4，`firstInstallTime` 仍为 2026-12-31 09:12:15：`settings.xml` 的 `onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop` 保持；MainActivity 前台启动正常。日志：`build/verification/upgrade-1.8.3-to-1.8.4-debug.log`。
+- **模拟器冒烟**：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=111`；日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器 Wi‑Fi 与缓存上限/后台策略 Stop→Continue→Stop/干净退出均通过。
+- **未执行/限制**：未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.4 源码包/发布清单；未在实体真机安装（64 项仍暂缓，不连接实体设备）；本轮未重跑 Lint（应用 Java/页面/资源/清单未改）。调试包仅用于内部测试，不应作为最终用户发布包。
+
+## v1.8.3 开发调试版（2026-12-31，非正式签名）
+
+> 用户决定先不进行正式签名发布，只提供开发调试 APK。本版源码升至 **1.8.3 / versionCode 27**；`build-apk.ps1` 新增可选 `-Debuggable`（`aapt2 link --debug-mode`），产物为 `dist/TinyASR-Android-1.8.3-debug.apk`。该包**启用 `android:debuggable`、由独立 Android Debug 证书签名**，不是正式签名 APK，不能覆盖安装正式版 1.7.0；未生成 1.8.3 源码包/发布清单，`dist/` 的正式发布物仍为 1.7.0。
+
+### 构建与验证（2026-12-31）
+
+- **构建**：在干净副本连续两次执行 `powershell -File build-apk.ps1 -Debuggable -VersionName 1.8.3 -VersionCode 27`（签名环境为仓库外 Android Debug 密钥库）：两次输出均为 **1,071,905 字节 / `a037e542f0e1217dee3e17a31a58bc2d2e9f5d06f41ac4899343a14963195e30`**，字节一致；`apksigner` 验证 v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`。
+- **调试标志与 APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='27'`、`versionName='1.8.3'`、7 项权限；`check_apk.py --version-name 1.8.3 --version-code 27 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK ... size=1071905 sha256=a037e542... entries=37`（默认仍未改发布证书指纹；本次仅对调试包传入 Debug 指纹做本地校验）。
+- **主机测试**：`PATCH_TEST_OK`（页面哈希不变）；`JAVA_TESTS_OK` JVM **312**；`E2E_OK`（英文 97 字/3 句、中文 38 字/2 句、实时检测 3 项、`live-long-zh-commit` 84 字/5 段）；`RELEASE_ARTIFACT_TESTS_OK passed=52`。
+- **模拟器**：因 AVD 中原有临时验证包签名不同，先卸载旧测试包，再运行 `tools/android_smoke.py --apk dist/TinyASR-Android-1.8.3-debug.apk --avd tinyasr_test`；结果 `SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=81`。日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器 Wi‑Fi 与缓存上限/后台策略 Stop→Continue→Stop 与干净退出均通过；动作计数随日志条目/分页操作数变化（1.8.2 验证构建为 111 次），检查项相同。
+- **未执行/限制**：本轮未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.3 源码包与发布清单；未在实体真机安装验证（64 项仍暂缓，不连接实体设备）。本轮未重跑 Android Lint（未改 Java/资源/清单源码）；调试包启用 `android:debuggable`，仅用于内部测试，不应分发给最终用户。
+
+
+## v1.8.2 后续测试补强（2026-12-30，无应用代码/APK 变更）
+
+> 在 v1.8.2/26 功能验证之后补充测试，不修改应用 Java、页面、WASM、模型、权限或随包文档；APK 仍为 **1,071,903 字节 / `29475e3fc116f5b7ff09cd91a177fb6b2289c675df858ecf4481e30a24f2a451`**。该轮验证结果如下（后续 1.8.7 开发调试版见顶部；正式签名发布尚未进行，真机验证仍暂缓）；下方“v1.8.2 隐私与安全收口验证”保留首次功能验证的历史记录（当时 JVM 309、93 步冒烟）。
+
+### 改动
+
+- **8 kHz 重采样**：`PcmResamplerTest` 增加 3 项断言：8 kHz→16 kHz 1 秒分块输出约 16000 样本、输出有限且在 [-1,1]、0.5 直流幅度保持；该测试共 **12 项**（含原有 16/32/44.1/48 kHz 与流式一致性），JVM 合计 **312 项**。
+- **模拟器冒烟扩展至 111 次 UI 操作**：`tools/android_smoke.py` 在原有日志/诊断/剪贴板流程后新增下载管理器 Wi‑Fi Off→On→Off、缓存上限 300→150→300 MiB、后台策略 Stop（默认）→Continue→Stop，验证摘要/按钮同步、日志 `background recording policy set to continue|stop` 与重新打开对话框的选中状态持久化。API 33+ 由冒烟通过 `pm grant POST_NOTIFICATIONS` 预授权，避免系统权限弹窗。
+- **Linux 外部 WAV E2E 路径修复**：`tools/e2e_web_test.py` 的 `make_long_zh_sample()` 在写入 `SAMPLE_DIR/long-zh-live.wav` 前创建样本目录；此前使用 `--en-wav/--zh-wav` 时 `ensure_sample()` 直接返回而不创建该目录，干净环境（如 Linux CI checkout）会报 `FileNotFoundError`。WSL Ubuntu 22.04 用外部 16 kHz SAPI 夹具验证通过 `E2E_OK`；第三方音频不入库。
+- **限制**：ATD 仍无网络与音频，未自动化真实模型下载→缓存复用和 `-no-audio` 原生回退；`DiagLog` 2 MiB 滚动/队列丢弃仍无纯 JVM 专项断言；Linux 外部 WAV E2E 已在 WSL 通过；托管 E2E（Windows 缺 SAPI 语音、Ubuntu 仍跳过）与 macOS 仍未完成，E-02/F-10 不在本轮。
+
+### 验证结果（2026-12-30）
+
+- 定向 JVM：`JAVA_TESTS_OK`，**312 项**（`PcmResamplerTest` 12、`UiTextTest` 41、`DownloadProgressTest` 16、`LogFilterTest` 44、`DiagnosticPackTest` 51 等）。
+- 定向冒烟（Android 15 ATD，API 35，en-US，1.8.2 临时密钥验证 APK）：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=111`；日志确认 `download manager Wi-Fi-only Off->On->Off verified with summary sync`、`cache quota 300->150->300 MiB verified`、`background policy verified: Stop(default) -> Continue -> Stop with dialog persistence`，结束时恢复 Wi‑Fi Off、300 MiB、Stop，无本应用崩溃。
+- 完整临时密钥门禁重跑（源码副本，临时证书 override 仅存在于副本）：
+
+```text
+PATCH_TEST_OK
+JAVA_TESTS_OK
+E2E_OK
+REPRODUCIBLE_OK
+APK_CHECK_OK ... size=1071903 sha256=29475e3fc116f5b7ff09cd91a177fb6b2289c675df858ecf4481e30a24f2a451 entries=37
+ANDROID_LINT_TESTS_OK passed=35 failed=0
+LINT_OK errors=0 warnings=41 issues=41
+SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=111
+RELEASE_ARTIFACT_TESTS_OK passed=52
+SPDX_OK files=67 license=GPL-3.0-or-later
+SOURCE_PACKAGE_OK ... entries=177
+RELEASE_MANIFEST_OK ...
+CI_OK version=1.8.2 (26) ... size=1071903 sha256=29475e3f... e2e=ok repro=identical release=ok
+```
+
+- APK 与首次 1.8.2 验证构建哈希一致，说明本轮测试与非随包文档修改未改变应用产物；候选源码包在最终文档完成后重新生成到 `build/verification/`（仍 177 条目）。
+
+### Linux 外部 WAV E2E（WSL Ubuntu 22.04，2026-12-30）
+
+在 WSL Ubuntu 22.04（Playwright Chromium 1260）使用仓库外 SAPI 合成夹具执行：
+
+`python3 tools/e2e_web_test.py --models <models> --chrome <chromium> --en-wav <en-sapi.wav> --zh-wav <zh-sapi.wav>`
+
+- 退出码 **0**、`E2E_OK`：英文文件转写 97 字/3 句，中文 38 字/2 句；时间轴、播放/自动滚动、诊断快照、引擎错误恢复与重转写、英文页、3 个实时检测用例（`live-zh-in-en-locale`、`live-en-in-zh-locale`、`live-saved-en-preload`）以及 `live-long-zh-commit`（83 字/5 段）全部通过。
+- 修复前同一命令仅因 `/tmp/tinyasr-e2e-samples` 不存在导致 `live-long-zh-commit` 抛 `FileNotFoundError`；修复后清空该目录重跑通过。完整日志保存于 `build/verification/linux-e2e-external-wav.log`。
+- **托管 E2E 仍未启用**：Windows runner 缺 Zira+Huihui SAPI 语音，Ubuntu 仍由 matrix `e2e: false` 跳过。尝试 Ubuntu eSpeak 时英文识别为空、中文错误较多，不适合作为夹具；Piper 中文语音还需额外 g2pW 资源且 WSL 无法下载，本轮未引入重型 TTS 依赖。外部 WAV 夹具由调用方提供，仓库不保存第三方 TTS 音频。
 
 ## v1.8.2 隐私与安全收口验证（2026-12-30，临时密钥）
 

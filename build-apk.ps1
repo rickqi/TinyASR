@@ -18,6 +18,11 @@
         $env:TINYASR_KEY_ALIAS = optional, default "tinyasr"
       Alternatively pass -KsPath / -KsPass / -KeyAlias. No key is generated or stored here.
 
+  Development debug builds:
+    Pass -Debuggable to add android:debuggable="true" via aapt2 --debug-mode and write
+    dist/TinyASR-Android-<version>-debug.apk. Use a separate debug keystore; never use
+    the release key for a debuggable build.
+
   Library document sync: LICENSE, THIRD_PARTY_NOTICES.md, CHANGES.md, PRIVACY.md, CHANGELOG.md
   and their English copies (*_en.md) from the project root are copied into
   app/src/main/assets/licenses/ before packaging so the in-app About/license/update dialogs
@@ -25,11 +30,12 @@
 #>
 param(
     [string]$Sdk = $(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { 'D:\tools\android-sdk' }),
-[string]$VersionName = '1.8.2',
-[int]$VersionCode = 26,
+[string]$VersionName = '1.8.7',
+[int]$VersionCode = 31,
     [string]$KsPath = $env:TINYASR_KS_PATH,
     [string]$KsPass = $env:TINYASR_KS_PASS,
-    [string]$KeyAlias = $(if ($env:TINYASR_KEY_ALIAS) { $env:TINYASR_KEY_ALIAS } else { 'tinyasr' })
+    [string]$KeyAlias = $(if ($env:TINYASR_KEY_ALIAS) { $env:TINYASR_KEY_ALIAS } else { 'tinyasr' }),
+    [switch]$Debuggable
 )
 # Native tools (javac, apksigner) may write notes/deprecation warnings to stderr; PowerShell 5
 # would turn those into terminating errors under 'Stop'. Keep Continue and check $LASTEXITCODE after every call.
@@ -80,7 +86,8 @@ foreach ($srcName in $licenseAssets.Keys) {
     Copy-Item -Force $srcPath (Join-Path $src ("assets/licenses/{0}" -f $licenseAssets[$srcName]))
 }
 
-$apkOut = Join-Path $dist ("TinyASR-Android-{0}.apk" -f $VersionName)
+$apkSuffix = if ($Debuggable) { '-debug' } else { '' }
+$apkOut = Join-Path $dist ("TinyASR-Android-{0}{1}.apk" -f $VersionName, $apkSuffix)
 
 Write-Host '[1/7] aapt2 compile resources...'
 & $aapt2 compile --dir (Join-Path $src 'res') -o (Join-Path $build 'res')
@@ -89,12 +96,22 @@ $flats = @(Get-ChildItem (Join-Path $build 'res') -Recurse -Filter *.flat | ForE
 if ($flats.Count -eq 0) { throw 'no compiled resources' }
 
 Write-Host '[2/7] aapt2 link (manifest + resources + assets)...'
-& $aapt2 link -o (Join-Path $build 'app-unsigned.apk') -I $platformJar `
-    --manifest (Join-Path $src 'AndroidManifest.xml') `
-    --java (Join-Path $build 'gen') -A (Join-Path $src 'assets') `
-    --min-sdk-version 26 --target-sdk-version 35 `
-    --version-code $VersionCode --version-name $VersionName `
-    --auto-add-overlay @flats
+$linkArgs = @(
+    'link',
+    '-o', (Join-Path $build 'app-unsigned.apk'),
+    '-I', $platformJar,
+    '--manifest', (Join-Path $src 'AndroidManifest.xml'),
+    '--java', (Join-Path $build 'gen'),
+    '-A', (Join-Path $src 'assets'),
+    '--min-sdk-version', '26',
+    '--target-sdk-version', '35',
+    '--version-code', "$VersionCode",
+    '--version-name', "$VersionName"
+)
+if ($Debuggable) { $linkArgs += '--debug-mode' }
+$linkArgs += '--auto-add-overlay'
+$linkArgs += $flats
+& $aapt2 @linkArgs
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }
 
 Write-Host '[3/7] javac...'

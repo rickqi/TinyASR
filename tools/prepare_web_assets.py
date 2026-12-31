@@ -14,11 +14,60 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_WEB = os.path.join(os.path.dirname(ROOT), "tinyasr", "web")
 DST_WEB = os.path.join(ROOT, "app", "src", "main", "assets", "web")
 
-def must_replace(text, old, new, count=1):
+PATCH_HOOKS = (
+    "html-lang", "viewport", "csp", "title", "h1", "subtitle", "mic-label", "file-label",
+    "save-label", "clear-label", "status-loading", "transcript-placeholder", "recording-stopped",
+    "last-transcription-busy", "last-transcription-done", "last-transcription-error",
+    "file-decode-error", "context-api", "context-session-start", "context-replay-start",
+    "context-file-start", "context-worker-event", "context-start-message", "context-replay-message",
+    "context-file-message", "engine-error-diag", "worker-recovery", "model-fetch-error",
+    "recording-start-time", "detect-first-start", "detect-first-record", "detect-first-audio",
+    "detect-first-onstart", "detect-first-autostep", "detect-first-verdict",
+    "detect-first-unknown-lang", "final-check", "switch-to", "mobile-css", "native-helper",
+    "label-auto-detect", "label-downloading-model", "label-loading-model", "label-download-failed",
+    "label-ready", "label-error-status", "label-done", "label-transcribing", "label-detected",
+    "label-language-unclear-likeliest", "label-no-model-sounds-like", "label-language-unclear",
+    "label-listening-sounds-like-unknown", "label-listening-detected", "label-listening-switching",
+    "label-language-result", "label-listening", "label-done-what", "label-listening-detecting",
+    "label-status-downloading", "label-mic-stop", "label-mic-record", "label-status-stopped",
+    "label-microphone", "label-status-decoding", "label-status-decode-error", "label-status-start-failed",
+    "label-tinylid-speech", "label-not-sure-threshold", "label-mic-no-sound", "label-listening-plain",
+)
+assert len(PATCH_HOOKS) == len(set(PATCH_HOOKS)) == 71
+
+def must_replace(text, old, new, count=1, hook=None):
     found = text.count(old)
     if found != count:
-        raise SystemExit(f"replacement mismatch ({found} != {count}): {old[:80]!r}")
+        prefix = f"[{hook}] " if hook else ""
+        raise SystemExit(f"{prefix}replacement mismatch ({found} != {count}): {old[:80]!r}")
     return text.replace(old, new)
+
+def apply_hook(text, hook, old, new, count=1):
+    """Apply one named web patch at a stable anchor. Every hook requires an exact occurrence count."""
+    if hook not in PATCH_HOOKS:
+        raise SystemExit(f"unknown web patch hook: {hook!r}")
+    return must_replace(text, old, new, count, hook)
+
+def load_web_i18n_pairs():
+    """Load and validate tools/web_i18n_en.json (ordered [Chinese, English] pairs)."""
+    import json
+    path = os.path.join(ROOT, "tools", "web_i18n_en.json")
+    raw = json.load(open(path, encoding="utf-8"))
+    if not isinstance(raw, list) or not raw:
+        raise SystemExit("web_i18n_en.json must be a non-empty list of [zh, en] pairs")
+    pairs = []
+    seen = set()
+    for idx, entry in enumerate(raw, 1):
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise SystemExit(f"web i18n entry #{idx} must be [zh, en]")
+        old, new = entry
+        if not isinstance(old, str) or not isinstance(new, str) or not old:
+            raise SystemExit(f"web i18n entry #{idx} has an invalid string")
+        if old in seen:
+            raise SystemExit(f"web i18n duplicate source #{idx}: {old[:80]!r}")
+        seen.add(old)
+        pairs.append((old, new))
+    return pairs
 
 def make_english_page(html):
     """v1.6.1: produce the English UI variant from the generated Chinese page.
@@ -27,13 +76,11 @@ def make_english_page(html):
     Chinese string (static HTML, JS status templates, model display names). The result must contain
     no CJK characters; code comments and the Chinese sentence-end regex keep their punctuation.
     """
-    import json
-    path = os.path.join(ROOT, "tools", "web_i18n_en.json")
-    pairs = json.load(open(path, encoding="utf-8"))
+    pairs = load_web_i18n_pairs()
     out = html
-    for old, new in pairs:
+    for idx, (old, new) in enumerate(pairs, 1):
         if old not in out:
-            raise SystemExit(f"English page replacement not found: {old[:80]!r}")
+            raise SystemExit(f"English page replacement #{idx} not found: {old[:80]!r}")
         out = out.replace(old, new)
     rem = [line for line in out.splitlines() if re.search(r"[\u4e00-\u9fff]", line)]
     if rem:
@@ -51,66 +98,68 @@ def main(argv=None):
     html = open(os.path.join(src_web, "index.html"), encoding="utf-8").read()
 
     # ---- static HTML ----
-    html = must_replace(html, '<html lang="en">', '<html lang="zh-CN">')
-    html = must_replace(html, '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    html = apply_hook(html, "html-lang", '<html lang="en">', '<html lang="zh-CN">')
+    html = apply_hook(html, "viewport", '<meta name="viewport" content="width=device-width, initial-scale=1">',
                         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">')
     # Content Security Policy: the page only needs its own assets, inline scripts/styles, blob: workers/audio.
     csp = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
            "worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
            "media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; "
            "base-uri 'none'; form-action 'none'")
-    html = must_replace(html, '<meta charset="utf-8">',
+    html = apply_hook(html, "csp", '<meta charset="utf-8">',
                         '<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="' + csp + '">')
-    html = must_replace(html, '<title>tinyasr on device</title>', '<title>TinyASR 离线语音转写</title>')
-    html = must_replace(html, '<h1>tinyasr on device</h1>', '<h1>TinyASR 离线语音转写</h1>')
-    html = must_replace(html,
+    html = apply_hook(html, "title", '<title>tinyasr on device</title>', '<title>TinyASR 离线语音转写</title>')
+    html = apply_hook(html, "h1", '<h1>tinyasr on device</h1>', '<h1>TinyASR 离线语音转写</h1>')
+    html = apply_hook(html, "subtitle",
         '  <div class="sub">Speech recognition running in this page (WebAssembly): no audio leaves the device.\n'
         '    <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>',
         '  <div class="sub">语音识别在本机运行（WebAssembly），音频不离开设备。模型不随应用打包，首次使用自动检测并下载。\n'
         '    <a href="https://github.com/dkaraush/tinyasr">tinyasr</a></div>')
-    html = must_replace(html, '<button id="mic" class="primary" disabled>● Record</button>',
+    html = apply_hook(html, "mic-label", '<button id="mic" class="primary" disabled>● Record</button>',
                         '<button id="mic" class="primary" disabled>● 开始录音</button>')
-    html = must_replace(html, '<label class="file" id="filebtn">Transcribe a file…<input type="file" id="file" accept="audio/*,video/*" disabled></label>',
+    html = apply_hook(html, "file-label", '<label class="file" id="filebtn">Transcribe a file…<input type="file" id="file" accept="audio/*,video/*" disabled></label>',
                         '<label class="file" id="filebtn">选择音频/视频…<input type="file" id="file" accept="audio/*,video/*" disabled></label>')
     # "Save audio" downloads via a blob: <a download> anchor, which WebView does not handle; keep it hidden
     # (the inline display:none wins over the page's `hidden = false`) instead of offering a dead button.
-    html = must_replace(html, '<button id="save" hidden>Save audio</button>',
+    html = apply_hook(html, "save-label", '<button id="save" hidden>Save audio</button>',
                         '<button id="save" hidden style="display:none">保存录音</button>')
-    html = must_replace(html, '<button id="clear" disabled>Clear</button>', '<button id="clear" disabled>清空</button>')
-    html = must_replace(html, '<div id="status">Loading…</div>', '<div id="status">正在加载基础组件…</div>')
-    html = must_replace(html, 'Transcript appears here. Record, or drop an audio or video file on the page.',
+    html = apply_hook(html, "clear-label", '<button id="clear" disabled>Clear</button>', '<button id="clear" disabled>清空</button>')
+    html = apply_hook(html, "status-loading", '<div id="status">Loading…</div>', '<div id="status">正在加载基础组件…</div>')
+    html = apply_hook(html, "transcript-placeholder", 'Transcript appears here. Record, or drop an audio or video file on the page.',
                         '转写文字会显示在这里。点击“开始录音”，或选择音频/视频文件。', 2)
 
     # v1.4.0: notify the native recording library when a user-stopped recording finishes.
     # Must run before the generic label replacements below (it matches the upstream English label).
-    html = must_replace(
-        html,
+    html = apply_hook(
+        html, "recording-stopped",
         'worker.postMessage({ type: "stop" });\n  $("mic").textContent = "\u25cf Record";',
         'worker.postMessage({ type: "stop" });\n'
         '  try { if (window.tinyasrAndroid && tinyasrAndroid.onRecordingStopped) tinyasrAndroid.onRecordingStopped(); } catch (e) {}\n'
+        '  setTimeout(function () { try { if (window.__tinyasrMaybeSaveHistory) window.__tinyasrMaybeSaveHistory("live"); } catch (e) {} }, 1200);\n'
         '  $("mic").textContent = "\u25cf Record";')
 
     # v1.5.0: expose the last file-transcription result for the native "重新转写" flow.
-    html = must_replace(html,
+    html = apply_hook(html, "last-transcription-busy",
         '  fileMode = true; clearText(); $("save").hidden = true;\n',
         '  fileMode = true; clearText(); $("save").hidden = true;\n'
         '  try { window.__tinyasrLastTranscription = { state: "busy", lang: "", text: "", timeline: null, error: "" }; } catch (e) {}\n')
-    html = must_replace(html,
+    html = apply_hook(html, "last-transcription-done",
         '    busy(false);\n  }\n}\nfunction busy(b)',
         '    busy(false);\n'
         '    try { window.__tinyasrLastTranscription = { state: "done", lang: m.lang || "", text: (window.__tinyasrGetPlainText ? window.__tinyasrGetPlainText() : ""), timeline: (window.__tinyasrTimelineData ? window.__tinyasrTimelineData() : null), error: "" }; } catch (e) {}\n'
+        '    try { if (window.__tinyasrMaybeSaveHistory) window.__tinyasrMaybeSaveHistory("file"); } catch (e) {}\n'
         '  }\n}\nfunction busy(b)')
-    html = must_replace(html,
+    html = apply_hook(html, "last-transcription-error",
         '    status("Error: " + esc(m.text));\n',
         '    status("Error: " + esc(m.text));\n'
         '    try { window.__tinyasrLastTranscription = { state: "error", lang: "", text: "", timeline: null, error: String(m.text || "") }; } catch (e) {}\n'
         '    try { if (window.__tinyasrEngineError) window.__tinyasrEngineError(m.text, m.diag); } catch (e) {}\n')
-    html = must_replace(html,
+    html = apply_hook(html, "file-decode-error",
         '  } catch (err) { busy(false); status("Could not decode the file: " + esc(err.message)); }\n}\n$("file").onchange',
         '  } catch (err) { busy(false); status("Could not decode the file: " + esc(err.message)); try { window.__tinyasrLastTranscription = { state: "error", lang: "", text: "", timeline: null, error: String(err && err.message || err) }; } catch (e) {} }\n}\n$("file").onchange')
 
     # v1.5.1: recognition context (hotwords / terms) passed to the WASM engine on all three paths.
-    html = must_replace(html,
+    html = apply_hook(html, "context-api",
         r'''function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }''',
         r'''function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }
 function contextPtr(s) {
@@ -134,13 +183,13 @@ function applyContext(kind, target, ctx) {
     if (c) free(c);
   }
 }''')
-    html = must_replace(html,
+    html = apply_hook(html, "context-session-start",
         r'''      S = newSession(m.lang);
     } else if (m.type === "replay") {''',
         r'''      S = newSession(m.lang);
       applyContext("session", S, m.context);
     } else if (m.type === "replay") {''')
-    html = must_replace(html,
+    html = apply_hook(html, "context-replay-start",
         r'''      M = models[m.file];
       S = newSession(m.lang);
       const ev = [];''',
@@ -148,30 +197,30 @@ function applyContext(kind, target, ctx) {
       S = newSession(m.lang);
       applyContext("session", S, m.context);
       const ev = [];''')
-    html = must_replace(html,
+    html = apply_hook(html, "context-file-start",
         r'''      const f = create((l, err, n) => x.tinyasr_file_new(models[m.file], l, BEAM, err, n), m.lang);
       const drain = () => {''',
         r'''      const f = create((l, err, n) => x.tinyasr_file_new(models[m.file], l, BEAM, err, n), m.lang);
       applyContext("file", f, m.context);
       const drain = () => {''')
-    html = must_replace(html,
+    html = apply_hook(html, "context-worker-event",
         'function onWorker(ev) {\n  const m = ev.data;\n  if (m.type === "ready") {',
         'function onWorker(ev) {\n  const m = ev.data;\n  if (m.type === "context") {\n'
         '    try { window.__tinyasrLastContext = { kind: m.kind, titleChars: m.titleChars, descriptionChars: m.descriptionChars, captionChars: m.captionChars, score: m.score }; } catch (e) {}\n'
         '    try { if (typeof window.__tinyasrLog === "function") window.__tinyasrLog("INFO", "context", "engine applied; kind=" + m.kind + ", titleChars=" + m.titleChars + ", descriptionChars=" + m.descriptionChars + ", captionChars=" + m.captionChars + ", score=" + m.score); } catch (e) {}\n'
         '  } else if (m.type === "ready") {')
-    html = must_replace(html,
+    html = apply_hook(html, "context-start-message",
         'worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()) });',
         'worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()), context: window.__tinyasrGetContext() });')
-    html = must_replace(html,
+    html = apply_hook(html, "context-replay-message",
         'worker.postMessage({ type: "replay", file: rec.file, lang: code(rec.file, r.lang), chunks: recAudio.map(c => c.slice()), finish: !live });',
         'worker.postMessage({ type: "replay", file: rec.file, lang: code(rec.file, r.lang), chunks: recAudio.map(c => c.slice()), finish: !live, context: window.__tinyasrGetContext() });')
-    html = must_replace(html,
+    html = apply_hook(html, "context-file-message",
         'worker.postMessage({ type: "file", file, x, lang: code(file, L) }, [x.buffer]);',
         'worker.postMessage({ type: "file", file, x, lang: code(file, L), context: window.__tinyasrGetContext() }, [x.buffer]);')
 
     # v1.6.2: attach engine diagnostics (WASM memory size, session/model counts) to worker errors.
-    html = must_replace(html,
+    html = apply_hook(html, "engine-error-diag",
         '  } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }\n',
         '  } catch (err) {\n'
         '    var __diag = null;\n'
@@ -180,12 +229,12 @@ function applyContext(kind, target, ctx) {
         '  }\n')
 
     # v1.6.2: route the page's worker error/ready handling through the recovery wrapper when present.
-    html = must_replace(html,
+    html = apply_hook(html, "worker-recovery",
         '  worker = engineWorker("worker-src");\n  worker.onmessage = onWorker;\n',
         '  worker = engineWorker("worker-src");\n  worker.onmessage = (window.__tinyasrOnWorker || onWorker);\n')
 
     # v1.6.0: surface the server's readable error body (e.g. storage precheck) in the page.
-    html = must_replace(html,
+    html = apply_hook(html, "model-fetch-error",
         'async function fetchModelFile(name) {\n'
         '  const r = await fetch(name + ".gz");\n'
         '  if (r.ok) return r;\n'
@@ -207,88 +256,74 @@ function applyContext(kind, target, ctx) {
         '}\n')
 
     # ---- visible JS strings ----
-    pairs = [
-        ('Auto-detect language', '自动检测语言（推荐）'),
-        ('Downloading the ${esc(M.name)} model…', '正在下载 ${esc(M.name)} 模型…'),
-        ('Loading the ${esc(M.name)} model…', '正在加载 ${esc(M.name)} 模型…'),
-        ('Could not download ${esc(BASE + M.file)}: ${esc(err.message)}',
-         '模型下载失败（${esc(M.file)}）：${esc(err.message)}${/存储|空间|storage|Wi‑Fi|wifi|取消|cancel|无网络|no network/i.test(String(err.message)) ? "" : "。请检查网络后重试"}'),
-        ('Ready${m.threads > 1 ? ` (${m.threads} threads)` : ""}. The speech model downloads when you first use it (about 31 MB).',
-         '准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : ""}。模型不随应用打包；点击录音或选择语言后会自动检测并按需下载（约 30–38 MB）。'),
-        ('status("Error: " + esc(m.text));', 'status("出错：" + esc(m.text));'),
-        ('Done (${esc(langName(m.lang))}): ${(1 / m.rtf).toFixed(1)}× faster than real time on this device. Click a word to play from it.',
-         '完成（${esc(langName(m.lang))}）：本机速度约为实时的 ${(1 / m.rtf).toFixed(1)} 倍。点击文字可从该处播放录音。'),
-        ('Transcribing…', '正在转写…'),
-        ('Detected ${esc(langName(L))} (${Math.round(100 * r.p)}%)…',
-         '检测到 ${esc(langName(L))}（${Math.round(100 * r.p)}%）…'),
-        ('Language not clear; using the likeliest, ${esc(langName(L))} (${Math.round(100 * t.p)}%)…',
-         '语言不确定，使用最可能的 ${esc(langName(L))}（${Math.round(100 * t.p)}%）…'),
-        ('This sounds like ${esc(langName(r.lang))}, which no model recognizes yet; using ${esc(langName(L))}…',
-         '听起来像 ${esc(langName(r.lang))}，但暂无对应模型；改用 ${esc(langName(L))}…'),
-        ('Language not clear; using ${esc(langName(L))}…', '语言不确定，改用 ${esc(langName(L))}…'),
-        ('Listening… this sounds like ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%), which no model recognizes yet; staying with ${esc(langName(rec.lang))}',
-         '正在聆听…听起来像 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%），但暂无对应模型；继续使用 ${esc(langName(rec.lang))}'),
-        ('Listening… ${esc(langName(r.lang))} (detected, ${Math.round(100 * r.p)}%)',
-         '正在聆听…${esc(langName(r.lang))}（已检测，${Math.round(100 * r.p)}%）'),
-        ('Listening… switching to ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%)${loaded[MODELS[mi].file] ? "" : ", downloading its model"}',
-         '正在聆听…切换到 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%）${loaded[MODELS[mi].file] ? "" : "，正在下载模型"}'),
-        ('${esc(langName(r.lang))} (${sure ? "detected" : "likeliest, not sure"}, ${Math.round(100 * r.p)}%)',
-         '${esc(langName(r.lang))}（${sure ? "已检测" : "最可能，不确定"}，${Math.round(100 * r.p)}%）'),
-        ('Listening… ${what}', '正在聆听…${what}'),
-        ('Done: ${what}', '完成：${what}'),
-        ('Listening… (${esc(langName(startLang))}, detecting the language)', '正在聆听…（${esc(langName(startLang))}，正在检测语言）'),
-        ('status("Downloading the model…");', 'status("正在下载模型…");'),
-        ('$("mic").textContent = "■ Stop";', '$("mic").textContent = "■ 停止";'),
-        ('$("mic").textContent = "● Record";', '$("mic").textContent = "● 开始录音";'),
-        ('status("Stopped.");', 'status("已停止。");'),
-        ('"Microphone: "', '"麦克风："'),
-        ('status(`Decoding ${esc(f.name)}…`);', 'status(`正在解码 ${esc(f.name)}…`);'),
-        ('status("Could not decode the file: " + esc(err.message));', 'status("无法解码该文件：" + esc(err.message));'),
-        ('boot().catch(err => status("Failed to start: " + esc(err.message)));',
-         'boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查网络连接后重新打开应用。"));'),
-        ('`tinylid, ${sec.toFixed(1)} s of speech: `', '`语种检测（tinylid）：${sec.toFixed(1)} 秒语音：`'),
-        ('`  (not sure: needs ${Math.round(100 * minP)}%)`', '`（不确定：置信度需达到 ${Math.round(100 * minP)}%）`'),
-        ('No sound from the microphone "${esc(t?.label || "default")}" (${st.sampleRate || recording.ctx.sampleRate} Hz, peak ${peak ? (20 * Math.log10(peak)).toFixed(0) + " dBFS" : "exactly 0"}): it may be muted, or not the input you speak into.',
-         '麦克风“${esc(t?.label || "default")}”没有声音（${st.sampleRate || recording.ctx.sampleRate} Hz，峰值 ${peak ? (20 * Math.log10(peak)).toFixed(0) + " dBFS" : "0"}）：可能被静音，或未选择到正确的输入设备。'),
-        ('Listening…', '正在聆听…'),
+    label_hooks = [
+        ('label-auto-detect', 'Auto-detect language', '自动检测语言（推荐）', 1),
+        ('label-downloading-model', 'Downloading the ${esc(M.name)} model…', '正在下载 ${esc(M.name)} 模型…', 1),
+        ('label-loading-model', 'Loading the ${esc(M.name)} model…', '正在加载 ${esc(M.name)} 模型…', 1),
+        ('label-download-failed', 'Could not download ${esc(BASE + M.file)}: ${esc(err.message)}', '模型下载失败（${esc(M.file)}）：${esc(err.message)}${/存储|空间|storage|Wi‑Fi|wifi|取消|cancel|无网络|no network/i.test(String(err.message)) ? "" : "。请检查网络后重试"}', 1),
+        ('label-ready', 'Ready${m.threads > 1 ? ` (${m.threads} threads)` : ""}. The speech model downloads when you first use it (about 31 MB).', '准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : ""}。模型不随应用打包；点击录音或选择语言后会自动检测并按需下载（约 30–38 MB）。', 1),
+        ('label-error-status', 'status("Error: " + esc(m.text));', 'status("出错：" + esc(m.text));', 1),
+        ('label-done', 'Done (${esc(langName(m.lang))}): ${(1 / m.rtf).toFixed(1)}× faster than real time on this device. Click a word to play from it.', '完成（${esc(langName(m.lang))}）：本机速度约为实时的 ${(1 / m.rtf).toFixed(1)} 倍。点击文字可从该处播放录音。', 1),
+        ('label-transcribing', 'Transcribing…', '正在转写…', 2),
+        ('label-detected', 'Detected ${esc(langName(L))} (${Math.round(100 * r.p)}%)…', '检测到 ${esc(langName(L))}（${Math.round(100 * r.p)}%）…', 1),
+        ('label-language-unclear-likeliest', 'Language not clear; using the likeliest, ${esc(langName(L))} (${Math.round(100 * t.p)}%)…', '语言不确定，使用最可能的 ${esc(langName(L))}（${Math.round(100 * t.p)}%）…', 1),
+        ('label-no-model-sounds-like', 'This sounds like ${esc(langName(r.lang))}, which no model recognizes yet; using ${esc(langName(L))}…', '听起来像 ${esc(langName(r.lang))}，但暂无对应模型；改用 ${esc(langName(L))}…', 1),
+        ('label-language-unclear', 'Language not clear; using ${esc(langName(L))}…', '语言不确定，改用 ${esc(langName(L))}…', 1),
+        ('label-listening-sounds-like-unknown', 'Listening… this sounds like ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%), which no model recognizes yet; staying with ${esc(langName(rec.lang))}', '正在聆听…听起来像 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%），但暂无对应模型；继续使用 ${esc(langName(rec.lang))}', 1),
+        ('label-listening-detected', 'Listening… ${esc(langName(r.lang))} (detected, ${Math.round(100 * r.p)}%)', '正在聆听…${esc(langName(r.lang))}（已检测，${Math.round(100 * r.p)}%）', 1),
+        ('label-listening-switching', 'Listening… switching to ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%)${loaded[MODELS[mi].file] ? "" : ", downloading its model"}', '正在聆听…切换到 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%）${loaded[MODELS[mi].file] ? "" : "，正在下载模型"}', 1),
+        ('label-language-result', '${esc(langName(r.lang))} (${sure ? "detected" : "likeliest, not sure"}, ${Math.round(100 * r.p)}%)', '${esc(langName(r.lang))}（${sure ? "已检测" : "最可能，不确定"}，${Math.round(100 * r.p)}%）', 1),
+        ('label-listening', 'Listening… ${what}', '正在聆听…${what}', 1),
+        ('label-done-what', 'Done: ${what}', '完成：${what}', 1),
+        ('label-listening-detecting', 'Listening… (${esc(langName(startLang))}, detecting the language)', '正在聆听…（${esc(langName(startLang))}，正在检测语言）', 1),
+        ('label-status-downloading', 'status("Downloading the model…");', 'status("正在下载模型…");', 1),
+        ('label-mic-stop', '$("mic").textContent = "■ Stop";', '$("mic").textContent = "■ 停止";', 1),
+        ('label-mic-record', '$("mic").textContent = "● Record";', '$("mic").textContent = "● 开始录音";', 1),
+        ('label-status-stopped', 'status("Stopped.");', 'status("已停止。");', 1),
+        ('label-microphone', '"Microphone: "', '"麦克风："', 2),
+        ('label-status-decoding', 'status(`Decoding ${esc(f.name)}…`);', 'status(`正在解码 ${esc(f.name)}…`);', 1),
+        ('label-status-decode-error', 'status("Could not decode the file: " + esc(err.message));', 'status("无法解码该文件：" + esc(err.message));', 1),
+        ('label-status-start-failed', 'boot().catch(err => status("Failed to start: " + esc(err.message)));', 'boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查网络连接后重新打开应用。"));', 1),
+        ('label-tinylid-speech', '`tinylid, ${sec.toFixed(1)} s of speech: `', '`语种检测（tinylid）：${sec.toFixed(1)} 秒语音：`', 1),
+        ('label-not-sure-threshold', '`  (not sure: needs ${Math.round(100 * minP)}%)`', '`（不确定：置信度需达到 ${Math.round(100 * minP)}%）`', 1),
+        ('label-mic-no-sound', 'No sound from the microphone "${esc(t?.label || "default")}" (${st.sampleRate || recording.ctx.sampleRate} Hz, peak ${peak ? (20 * Math.log10(peak)).toFixed(0) + " dBFS" : "exactly 0"}): it may be muted, or not the input you speak into.', '麦克风“${esc(t?.label || "default")}”没有声音（${st.sampleRate || recording.ctx.sampleRate} Hz，峰值 ${peak ? (20 * Math.log10(peak)).toFixed(0) + " dBFS" : "0"}）：可能被静音，或未选择到正确的输入设备。', 1),
+        ('label-listening-plain', 'Listening…', '正在聆听…', 1),
     ]
-    for old, new in pairs:
-        if old not in html:
-            raise SystemExit(f"string not found: {old!r}")
-        html = html.replace(old, new)
+    for hook, old, new, count in label_hooks:
+        html = apply_hook(html, hook, old, new, count)
 
     # v1.6.4: record when the live recording started so the page can report first-text latency.
-    html = must_replace(html,
+    html = apply_hook(html, "recording-start-time",
         '    recording = { stream, ctx, rec };\n',
         '    recording = { stream, ctx, rec, startedAt: Date.now() };\n')
 
     # v1.6.5: O-03 detect-first auto mode on first use (no remembered language): record first, detect with tinylid,
     # then download/load only the detected language model; the saved-language and manual-model paths keep preloading.
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-start",
         '  const startLang = auto() ? lastLang() : null;\n  const mi = auto() ? MODEL_OF[startLang] : +$("model").value;\n',
         '  const saved = auto() ? savedLang() : null;\n  const startLang = auto() ? lastLang() : null;\n  const mi = auto() ? (saved ? MODEL_OF[saved] : -1) : +$("model").value;\n  const detectFirst = auto() && !saved;\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-record",
         '    if (!loaded[MODELS[mi].file]) status("正在下载模型…");\n    await getModel(mi);\n    recAudio = [];\n    newPara();  // a new recording, a new paragraph\n    const rec = { lang: startLang, file: MODELS[mi].file, step: 0, busy: false, done: false, para: paras[paras.length - 1] };\n',
         '    if (!detectFirst) {\n      if (!loaded[MODELS[mi].file]) status("正在下载模型…");\n      await getModel(mi);\n    }\n    recAudio = [];\n    newPara();  // a new recording, a new paragraph\n    const rec = { lang: detectFirst ? null : startLang, file: detectFirst ? null : MODELS[mi].file, step: 0, busy: false, waiting: detectFirst, done: false, para: paras[paras.length - 1] };\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-audio",
         '      recAudio.push(x.slice()); worker.postMessage({ type: "audio", x }, [x.buffer]);\n      if (auto()) autoStep(rec);\n',
         '      recAudio.push(x.slice());\n      if (!rec.waiting) worker.postMessage({ type: "audio", x }, [x.buffer]);\n      if (auto()) autoStep(rec);\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-onstart",
         '    worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()), context: window.__tinyasrGetContext() });\n    recording = { stream, ctx, rec, startedAt: Date.now() };\n    $("mic").disabled = false; $("mic").textContent = "■ 停止"; $("mic").classList.add("on");\n    status(auto() ? `正在聆听…（${esc(langName(startLang))}，正在检测语言）` : "正在聆听…");\n',
         '    if (!detectFirst) worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()), context: window.__tinyasrGetContext() });\n    recording = { stream, ctx, rec, startedAt: Date.now() };\n    $("mic").disabled = false; $("mic").textContent = "■ 停止"; $("mic").classList.add("on");\n    if (detectFirst) status("正在聆听…");\n    else status(auto() ? `正在聆听…（${esc(langName(startLang))}，正在检测语言）` : "正在聆听…");\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-autostep",
         'function autoStep(rec) {\n  if (rec.busy || rec.done || rec.step >= LID_AT.length) return;\n',
         'function autoStep(rec) {\n  if (rec.busy || rec.switching || rec.done || rec.step >= LID_AT.length) return;\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-verdict",
         '  verdict(x, sec, minP).then(r => {\n    rec.busy = false;\n    if (r !== undefined) rec.step++;  // that much speech heard: the next check waits for more\n    if (!r) return;\n',
         '  verdict(x, sec, minP).then(r => {\n    rec.busy = false;\n    if (r !== undefined) rec.step++;  // that much speech heard: the next check waits for more\n    if (rec.switching || rec.done) return;  // another switch or Stop is already handling this recording\n    if (!r) return;\n')
-    html = must_replace(html,
+    html = apply_hook(html, "detect-first-unknown-lang",
         '    if (!(r.lang in MODEL_OF)) {\n      if (recording?.rec === rec) status(`正在聆听…听起来像 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%），但暂无对应模型；继续使用 ${esc(langName(rec.lang))}`);\n      return;\n    }\n',
         '    if (!(r.lang in MODEL_OF)) {\n      if (rec.lang) {\n        if (recording?.rec === rec) status(`正在聆听…听起来像 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%），但暂无对应模型；继续使用 ${esc(langName(rec.lang))}`);\n      } else if (recording?.rec === rec) status("正在聆听…");\n      return;\n    }\n')
-    html = must_replace(html,
+    html = apply_hook(html, "final-check",
         "async function finalCheck(rec) {\n  if (rec.confirmed || !recAudio.length) return;\n  const n = recAudio.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);\n  let k = 0; for (const c of recAudio) { x.set(c, k); k += c.length; }\n  const sec = speechOnly(x).length / 16000;\n  if (sec < 0.5 || sec > 30) return;  // long recordings: the checks while recording decided (or the language stays)\n  const r = await verdict(x, sec, 0.6);\n  if (!r) return;\n  if (r.sure) {\n    if (!(r.lang in MODEL_OF)) return;\n    saveLang(r.lang);\n    if (r.lang !== rec.lang) switchTo(rec, r);\n    return;\n  }\n  // not sure (a short phrase, or noise): tinylid's likeliest language, unless that is little more than a guess (see\n  // LID_MOVE); then the recording stays in the language it was recognized in\n  const t = likeliest(r);\n  if (t && t.p >= LID_MOVE && t.lang !== rec.lang) switchTo(rec, t, false);\n}\n",
         "async function finalCheck(rec) {\n  if (rec.confirmed || !recAudio.length) return;\n  const n = recAudio.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);\n  let k = 0; for (const c of recAudio) { x.set(c, k); k += c.length; }\n  const sec = speechOnly(x).length / 16000;\n  let best = null;\n  if (sec >= 0.5 && sec <= 30) {\n    const r = await verdict(x, sec, 0.6);\n    if (rec.confirmed || rec.switching) return;\n    if (r) {\n      best = r;\n      if (r.sure) {\n        if (r.lang in MODEL_OF) {\n          saveLang(r.lang);\n          if (r.lang !== rec.lang) { rec.confirmed = true; switchTo(rec, r); return; }\n        }\n      } else {\n        // not sure (a short phrase, or noise): tinylid's likeliest language, unless that is little more than a guess (see\n        // LID_MOVE); then the recording stays in the language it was recognized in\n        const t = likeliest(r);\n        if (t && t.p >= LID_MOVE && t.lang !== rec.lang) { rec.confirmed = true; switchTo(rec, t, false); return; }\n      }\n    }\n  }\n  if (rec.waiting && !rec.confirmed) {\n    // v1.6.5: detect-first could not settle a language before Stop; use the likeliest / remembered / default one and transcribe the buffered audio.\n    let fallbackLang = null;\n    if (!savedLang() && best) {\n      const t = likeliest(best);\n      if (t) fallbackLang = t.lang;\n    }\n    if (!fallbackLang) fallbackLang = savedLang() || lastLang();\n    if (!(fallbackLang in MODEL_OF)) fallbackLang = lastLang();\n    rec.confirmed = true;\n    switchTo(rec, { lang: fallbackLang, p: 0 }, true, true);\n  }\n}\n")
-    html = must_replace(html,
+    html = apply_hook(html, "switch-to",
         'async function switchTo(rec, r, sure = true) {\n  const mi = MODEL_OF[r.lang];\n  if (recording?.rec === rec) status(`正在聆听…切换到 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%）${loaded[MODELS[mi].file] ? "" : "，正在下载模型"}`);\n  await getModel(mi);\n  if ((recording && recording.rec !== rec) || fileMode || rec.cleared || (rec.done && paras[paras.length - 1] !== rec.para)) return;  // something newer started meanwhile\n  rec.lang = r.lang; rec.file = MODELS[mi].file;\n  const live = recording?.rec === rec;\n  worker.postMessage({ type: "replay", file: rec.file, lang: code(rec.file, r.lang), chunks: recAudio.map(c => c.slice()), finish: !live, context: window.__tinyasrGetContext() });\n  const what = `${esc(langName(r.lang))}（${sure ? "已检测" : "最可能，不确定"}，${Math.round(100 * r.p)}%）`;\n  status(live ? `正在聆听…${what}` : `完成：${what}`);\n}\n',
         'async function switchTo(rec, r, sure = true, fallback = false) {\n  const mi = MODEL_OF[r.lang];\n  const firstModel = !!rec.waiting;\n  rec.switching = true;\n  try {\n    if (firstModel) {\n      if (recording?.rec === rec) status("正在下载模型…");\n    }\n    else if (recording?.rec === rec) status(`正在聆听…切换到 ${esc(langName(r.lang))}（${Math.round(100 * r.p)}%）${loaded[MODELS[mi].file] ? "" : "，正在下载模型"}`);\n    await getModel(mi);\n    if ((recording && recording.rec !== rec) || fileMode || rec.cleared || (rec.done && paras[paras.length - 1] !== rec.para)) return;  // something newer started meanwhile\n    rec.lang = r.lang; rec.file = MODELS[mi].file;\n    const live = recording?.rec === rec;\n    rec.waiting = false;\n    worker.postMessage({ type: "replay", file: rec.file, lang: code(rec.file, r.lang), chunks: recAudio.map(c => c.slice()), finish: !live, context: window.__tinyasrGetContext() });\n    const what = fallback ? `${esc(langName(r.lang))}` : `${esc(langName(r.lang))}（${sure ? "已检测" : "最可能，不确定"}，${Math.round(100 * r.p)}%）`;\n    status(live ? `正在聆听…${what}` : `完成：${what}`);\n  } finally {\n    rec.switching = false;\n  }\n}\n')
 
@@ -364,8 +399,21 @@ main > h1, main > .sub { display: none; }
   #out .tl-seg { grid-template-columns: 54px 1fr; gap: 2px 8px; }
   #out .tl-seg .tl-ts { padding: 4px 5px; }
 }
+/* ---- v1.8.7 local page history ---- */
+#tinyasrHistory { margin: 14px 2px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 10px 12px; font-size: 13px; color: var(--text); }
+#tinyasrHistory[hidden] { display: none !important; }
+#tinyasrHistory .th-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+#tinyasrHistory .th-title { font-weight: 600; font-size: 14px; color: var(--text); }
+#tinyasrHistory .th-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+#tinyasrHistory .th-empty { color: var(--muted); padding: 6px 0; }
+#tinyasrHistory .th-item { border-top: 1px dashed var(--line); padding: 9px 0; }
+#tinyasrHistory .th-item:first-child { border-top: 0; padding-top: 0; }
+#tinyasrHistory .th-meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; }
+#tinyasrHistory .th-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; max-height: 8.4em; overflow: hidden; }
+#tinyasrHistory .th-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#tinyasrHistory .th-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 10px; }
 """
-    html = must_replace(html, "</style>", css + "</style>")
+    html = apply_hook(html, "mobile-css", "</style>", css + "</style>")
 
     # ---- native bridge helpers: transcript text, diagnostics forwarding, native microphone fallback ----
     helper = r"""
@@ -1282,10 +1330,308 @@ main > h1, main > .sub { display: none; }
       });
     }, 300);
   };
+
+  // ---- v1.8.7: page-level multi-turn transcript history (local only, off by default) ----
+  (function () {
+    var KEY = "tinyasr.pageHistory.v1";
+    var MAX_ITEMS = 5;
+    var MAX_TEXT = 200000;
+    var MAX_SEGMENTS = 1000;
+    var items = [];
+    var enabled = false;
+    var panel = null, countEl = null, emptyEl = null, listEl = null;
+
+    function hlog(msg) { try { log("INFO", "history", msg); } catch (e) {} }
+    function hReadEnabled() {
+      try {
+        if (window.tinyasrAndroid && typeof tinyasrAndroid.isPageHistoryEnabled === "function") {
+          return !!tinyasrAndroid.isPageHistoryEnabled();
+        }
+      } catch (e) {}
+      return false;
+    }
+    function hCleanTimeline(t) {
+      var out = { paragraphs: [], segmentCount: 0 };
+      try {
+        var ps = (t && t.paragraphs) || [], total = 0;
+        for (var pi = 0; pi < ps.length && total < MAX_SEGMENTS; pi++) {
+          var p = ps[pi] || {}, src = p.segments || [], segs = [];
+          for (var si = 0; si < src.length && total < MAX_SEGMENTS; si++) {
+            var s = src[si] || {}, tx = String(s.text == null ? "" : s.text).slice(0, MAX_TEXT);
+            if (!tx.trim()) continue;
+            var a = Number(s.startMs), b = Number(s.endMs);
+            if (!isFinite(a) || a < 0) a = 0;
+            if (!isFinite(b) || b < a) b = a;
+            segs.push({ startMs: Math.round(a), endMs: Math.round(b), text: tx });
+            total++;
+          }
+          if (segs.length) out.paragraphs.push({
+            index: out.paragraphs.length,
+            startMs: segs[0].startMs,
+            endMs: segs[segs.length - 1].endMs,
+            segments: segs
+          });
+        }
+        out.segmentCount = total;
+      } catch (e) {}
+      return out;
+    }
+    function hLoad() {
+      var out = [];
+      try {
+        var raw = localStorage.getItem(KEY);
+        if (!raw) return out;
+        var data = JSON.parse(raw);
+        if (!Array.isArray(data)) return out;
+        for (var i = 0; i < data.length && out.length < MAX_ITEMS; i++) {
+          var r = data[i] || {};
+          if (typeof r.text !== "string" || !r.text.trim()) continue;
+          var t = r.timeline;
+          if (!t || typeof t !== "object" || !Array.isArray(t.paragraphs)) t = { paragraphs: [], segmentCount: 0 };
+          out.push({
+            time: isFinite(Number(r.time)) ? Number(r.time) : 0,
+            lang: typeof r.lang === "string" ? r.lang : "",
+            text: r.text.length > MAX_TEXT ? r.text.slice(0, MAX_TEXT) : r.text,
+            timeline: hCleanTimeline(t)
+          });
+        }
+      } catch (e) { hlog("load failed: " + e); return []; }
+      return out;
+    }
+    function hPersist() {
+      try { localStorage.setItem(KEY, JSON.stringify(items)); return true; }
+      catch (e) { hlog("save failed: " + e); return false; }
+    }
+    function hNowTimeline() {
+      try {
+        if (window.__tinyasrTimelineData) return hCleanTimeline(window.__tinyasrTimelineData());
+      } catch (e) {}
+      return { paragraphs: [], segmentCount: 0 };
+    }
+    function hCurrentLang(source) {
+      try {
+        if (source === "file" && window.__tinyasrLastTranscription && window.__tinyasrLastTranscription.lang) {
+          return String(window.__tinyasrLastTranscription.lang);
+        }
+      } catch (e) {}
+      try { if (typeof theLang === "function") { var l = theLang(); if (l) return String(l); } } catch (e) {}
+      try { if (typeof lastLang === "function") { var l2 = lastLang(); if (l2) return String(l2); } } catch (e) {}
+      try { var v = $("lang").value; if (v) return String(v); } catch (e) {}
+      return "";
+    }
+    function hStore(text, lang, source) {
+      if (!enabled) return false;
+      if (typeof text !== "string" || !text.trim()) return false;
+      var entry = {
+        time: Date.now(),
+        lang: lang || "",
+        text: text.slice(0, MAX_TEXT),
+        timeline: hNowTimeline()
+      };
+      items.unshift(entry);
+      if (items.length > MAX_ITEMS) items = items.slice(0, MAX_ITEMS);
+      if (!hPersist()) {
+        try { items.shift(); } catch (e) {}
+        render();
+        return false;
+      }
+      hlog("saved " + source + " chars=" + entry.text.length + " timeline=" + entry.timeline.segmentCount);
+      render();
+      return true;
+    }
+    function hSave(source) {
+      if (!enabled) return false;
+      var text = "";
+      try { text = window.__tinyasrGetPlainText ? window.__tinyasrGetPlainText() : ""; } catch (e) {}
+      return hStore(text, hCurrentLang(source), source || "");
+    }
+    function hClear() {
+      items = [];
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      render();
+      hlog("cleared");
+      return true;
+    }
+    function hSetEnabled(value) {
+      enabled = !!value;
+      render();
+      hlog("enabled=" + enabled);
+      return enabled;
+    }
+    function hTime(ms) {
+      var d = new Date(Number(ms) || 0);
+      if (!isFinite(d.getTime())) return "";
+      function p(n) { return n < 10 ? "0" + n : String(n); }
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+    function hLangName(code) {
+      if (!code) return "";
+      try { if (typeof langName === "function") return langName(code); } catch (e) {}
+      return code;
+    }
+    function hParas(rec) {
+      if (rec && rec.timeline && rec.timeline.paragraphs && rec.timeline.paragraphs.length) {
+        var out = [];
+        for (var pi = 0; pi < rec.timeline.paragraphs.length; pi++) {
+          var segs = (rec.timeline.paragraphs[pi] || {}).segments || [], words = [];
+          for (var si = 0; si < segs.length; si++) {
+            var s = segs[si] || {}, tx = String(s.text == null ? "" : s.text).trim();
+            if (!tx) continue;
+            var a = Number(s.startMs) || 0, b = Number(s.endMs) || 0;
+            words.push({ text: tx, start: a / 1000, end: Math.max(a, b) / 1000 });
+          }
+          if (words.length) out.push(words);
+        }
+        if (out.length) return out;
+      }
+      var parts = (rec && rec.text ? rec.text : "").split(/\n\s*\n/), fallback = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].trim()) fallback.push([{ text: parts[i], start: 0, end: 0 }]);
+      }
+      return fallback;
+    }
+    function hFill(index) {
+      var rec = items[index];
+      if (!rec) return false;
+      try { if (typeof recording !== "undefined" && recording) { hlog("fill refused while recording"); return false; } } catch (e) {}
+      var rebuilt = hParas(rec);
+      if (!rebuilt.length) return false;
+      try {
+        if (typeof clearText === "function") clearText();
+        paras = rebuilt;
+        openW = [];
+        tail = [];
+        paraSrc = rebuilt.map(function () { return null; });
+        if (typeof renderFrozen === "function") renderFrozen();
+        if (typeof show === "function") show();
+        if (window.__tinyasrUpdateCharCount) window.__tinyasrUpdateCharCount();
+        window.__tinyasrLastTranscription = { state: "done", lang: rec.lang || "", text: rec.text || "", timeline: rec.timeline || null, error: "" };
+        hlog("filled index=" + index + " chars=" + (rec.text || "").length);
+        return true;
+      } catch (e) { hlog("fill failed: " + e); return false; }
+    }
+    function hCopy(index) {
+      var rec = items[index];
+      if (!rec) return false;
+      try {
+        if (window.tinyasrAndroid && typeof tinyasrAndroid.copyHistoryText === "function") {
+          tinyasrAndroid.copyHistoryText(rec.text);
+          return true;
+        }
+      } catch (e) {}
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(rec.text).catch(function () {});
+          return true;
+        }
+      } catch (e) {}
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = rec.text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) { hlog("copy failed: " + e); return false; }
+    }
+    function hButton(label, cls, handler) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "th-btn " + cls;
+      b.textContent = label;
+      b.addEventListener("click", handler);
+      return b;
+    }
+    function render() {
+      if (!panel || !listEl || !emptyEl || !countEl) return;
+      var visible = enabled || items.length > 0;
+      panel.hidden = !visible;
+      if (!visible) {
+        countEl.textContent = "";
+        emptyEl.hidden = true;
+        listEl.textContent = "";
+        return;
+      }
+      countEl.textContent = items.length + " / " + MAX_ITEMS;
+      emptyEl.hidden = items.length > 0;
+      listEl.textContent = "";
+      for (var i = 0; i < items.length; i++) {
+        (function (idx) {
+          var rec = items[idx];
+          var row = document.createElement("div");
+          row.className = "th-item";
+          var meta = document.createElement("div");
+          meta.className = "th-meta";
+          meta.textContent = hTime(rec.time) + (rec.lang ? " · " + hLangName(rec.lang) : "");
+          var tx = document.createElement("div");
+          tx.className = "th-text";
+          tx.textContent = rec.text;
+          var acts = document.createElement("div");
+          acts.className = "th-actions";
+          acts.appendChild(hButton("复制", "th-copy", function () { hCopy(idx); }));
+          acts.appendChild(hButton("填入当前结果", "th-fill", function () { hFill(idx); }));
+          row.appendChild(meta);
+          row.appendChild(tx);
+          row.appendChild(acts);
+          listEl.appendChild(row);
+        })(i);
+      }
+    }
+    function buildPanel() {
+      try {
+        var out = document.getElementById("out");
+        if (!out || !out.parentNode) return;
+        var sec = document.createElement("section");
+        sec.id = "tinyasrHistory";
+        sec.hidden = true;
+        sec.setAttribute("aria-label", "转写历史（本机）");
+        var head = document.createElement("div");
+        head.className = "th-head";
+        var title = document.createElement("span");
+        title.className = "th-title";
+        title.textContent = "转写历史（本机）";
+        countEl = document.createElement("span");
+        countEl.className = "th-count";
+        head.appendChild(title);
+        head.appendChild(countEl);
+        emptyEl = document.createElement("div");
+        emptyEl.className = "th-empty";
+        emptyEl.textContent = "暂无历史";
+        listEl = document.createElement("div");
+        listEl.className = "th-list";
+        sec.appendChild(head);
+        sec.appendChild(emptyEl);
+        sec.appendChild(listEl);
+        out.parentNode.insertBefore(sec, out.nextSibling);
+        panel = sec;
+      } catch (e) { hlog("panel build failed: " + e); }
+    }
+
+    window.__tinyasrSetPageHistoryEnabled = hSetEnabled;
+    window.__tinyasrIsPageHistoryEnabled = function () { return enabled; };
+    window.__tinyasrRefreshPageHistory = function () { enabled = hReadEnabled(); items = hLoad(); render(); return enabled; };
+    window.__tinyasrMaybeSaveHistory = hSave;
+    window.__tinyasrGetPageHistory = function () { try { return JSON.stringify(items); } catch (e) { return "[]"; } };
+    window.__tinyasrGetPageHistoryEncoded = function () { try { return encodeURIComponent(JSON.stringify(items)); } catch (e) { return ""; } };
+    window.__tinyasrPageHistoryCount = function () { return items.length; };
+    window.__tinyasrClearPageHistory = hClear;
+    window.__tinyasrFillPageHistory = hFill;
+    window.__tinyasrCopyPageHistory = hCopy;
+
+    items = hLoad();
+    enabled = hReadEnabled();
+    buildPanel();
+    render();
+    hlog("init enabled=" + enabled + " items=" + items.length);
+  })();
 })();
 </script>
 </body>"""
-    html = must_replace(html, "</body>", helper)
+    html = apply_hook(html, "native-helper", "</body>", helper)
 
     open(os.path.join(dst_web, "index.html"), "w", encoding="utf-8", newline="\n").write(html)
     open(os.path.join(dst_web, "index_en.html"), "w", encoding="utf-8", newline="\n").write(make_english_page(html))

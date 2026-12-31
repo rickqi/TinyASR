@@ -21,6 +21,7 @@ final class AppSettings {
     static final String KEY_AUTO_SAVE_REC = "auto_save_recording";
     static final String KEY_REC_KEEP = "recording_keep";
     static final String KEY_SECURE_SCREEN = "secure_screen";
+    static final String KEY_PAGE_HISTORY = "page_history";
     static final String KEY_CTX_TITLE = "ctx_title";
     static final String KEY_CTX_DESCRIPTION = "ctx_description";
     static final String KEY_CTX_CAPTION = "ctx_caption";
@@ -94,6 +95,18 @@ final class AppSettings {
 
     static void setSecureScreen(Context c, boolean value) {
         prefs(c).edit().putBoolean(KEY_SECURE_SCREEN, value).apply();
+    }
+
+    /**
+     * v1.8.7: optional page-level transcript history. Off by default; records are stored only in the
+     * page's local storage and are never uploaded. Turning this off keeps existing records.
+     */
+    static boolean pageHistoryEnabled(Context c) {
+        return prefs(c).getBoolean(KEY_PAGE_HISTORY, false);
+    }
+
+    static void setPageHistoryEnabled(Context c, boolean value) {
+        prefs(c).edit().putBoolean(KEY_PAGE_HISTORY, value).apply();
     }
 
     // ------------------------------------------------------------------ v1.6.1 UI language

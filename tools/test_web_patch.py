@@ -14,6 +14,7 @@ Exit code 0 and "PATCH_TEST_OK" on success; non-zero with "PATCH_TEST_FAILED" ot
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -225,6 +226,27 @@ def check_i18n(root, check):
     return len(mapping), len(values)
 
 
+def check_web_generator_contract(root, check):
+    """v1.8.6: named patch hooks and the English i18n mapping schema are contract-checked."""
+    path = os.path.join(root, "tools", "prepare_web_assets.py")
+    spec = importlib.util.spec_from_file_location("tinyasr_web_assets_contract", path)
+    if spec is None or spec.loader is None:
+        check("web generator module loads for contract checks", False, "importlib spec unavailable")
+        return
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    hooks = list(getattr(mod, "PATCH_HOOKS", ()))
+    check("web patch hooks are unique (71 named hooks)",
+          len(hooks) == 71 and len(set(hooks)) == 71,
+          "count=%d unique=%d" % (len(hooks), len(set(hooks))))
+    try:
+        pairs = mod.load_web_i18n_pairs()
+        check("web i18n mapping schema valid (101 [zh,en] pairs)", len(pairs) == 101,
+              "count=%d" % len(pairs))
+    except SystemExit as e:
+        check("web i18n mapping schema valid (101 [zh,en] pairs)", False, str(e)[:200])
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -340,6 +362,10 @@ def main():
         notes.append("native i18n: %d dictionary entries cover %d wrapped distinctive literals" % (n_keys, n_lits))
     except Exception as e:
         check("i18n checks run", False, str(e)[:300])
+    try:
+        check_web_generator_contract(root, check)
+    except Exception as e:
+        check("web generator contract checks run", False, str(e)[:300])
 
     # ---- 3) JS syntax ----
     if not args.skip_node:
