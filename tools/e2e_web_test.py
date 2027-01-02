@@ -139,9 +139,19 @@ def make_handler(web_dir, models_dir):
             p = urllib.parse.urlparse(self.path).path
             if p.startswith('/web/'):
                 rel = p[len('/web/'):]
-                if rel in ('index.html', 'index_en.html', 'tinyasr.wasm', 'tinyasr-relaxed.wasm'):
+                if rel in ('index.html', 'index_en.html', 'tinyasr.wasm', 'tinyasr-relaxed.wasm',
+                           'tts/engine.js', 'tts/kanti-client.js', 'tts/read-aloud.js', 'tts/lvdou.wasm',
+                           'tts/g2p.wasm', 'tts/lvdou.lvd', 'tts/g2p-dict.zg2u', 'tts/kanti/index.js',
+                           'tts/kanti/core.js', 'tts/kanti/voice.js'):
                     fp = os.path.join(web_dir, rel)
-                    ctype = 'text/html; charset=utf-8' if rel.endswith('.html') else 'application/wasm'
+                    if rel.endswith('.html'):
+                        ctype = 'text/html; charset=utf-8'
+                    elif rel.endswith('.wasm'):
+                        ctype = 'application/wasm'
+                    elif rel.endswith('.js'):
+                        ctype = 'text/javascript; charset=utf-8'
+                    else:
+                        ctype = 'application/octet-stream'
                 else:
                     self.send_error(404); return
             elif p.startswith('/models/'):

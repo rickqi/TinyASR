@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Three surface levels: bg (canvas) < surface (cards/dialogs) < surface_soft (insets/chips). -->
     <color name="bg">#F4F7FB</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_soft">#EDF2FA</color>
+    <color name="line">#E2E8F0</color>
     <color name="text">#0F172A</color>
     <color name="muted">#5A6A80</color>
     <color name="accent">#2864D2</color>

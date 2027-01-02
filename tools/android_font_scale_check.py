@@ -1801,7 +1801,7 @@ class FontScaleCheck(Smoke):
             self.adb_cmd("shell", "run-as", PACKAGE, "rm", "-f",
                          "files/recordings/" + SYNTHETIC_RECORDING)
 
-    def devtools_evaluate(self, expression, timeout=15):
+    def devtools_evaluate(self, expression, timeout=15, user_gesture=False):
         """Run Runtime.evaluate in the debug WebView via a minimal stdlib WebSocket client."""
         rc, pid_out = self.adb_cmd("shell", "pidof", PACKAGE, timeout=15)
         if rc != 0 or not pid_out.strip():
@@ -1858,8 +1858,12 @@ class FontScaleCheck(Smoke):
                     buf += chunk
                 if b" 101 " not in buf.split(b"\r\n", 1)[0]:
                     raise RuntimeError("mic guidance: WebSocket handshake failed: %r" % buf[:200])
+                params = {"expression": expression}
+                if user_gesture:
+                    # v1.8.31: lets the offline TTS test start/resume WebAudio as a user gesture.
+                    params["userGesture"] = True
                 payload = json.dumps({"id": 1, "method": "Runtime.evaluate",
-                                      "params": {"expression": expression}}).encode("utf-8")
+                                      "params": params}).encode("utf-8")
                 mask = os.urandom(4)
                 frame = bytearray([0x81])
                 if len(payload) < 126:

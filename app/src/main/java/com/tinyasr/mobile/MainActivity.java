@@ -81,6 +81,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -1233,7 +1234,7 @@ public class MainActivity extends Activity {
                 });
             });
             dialog.show();
-            ensureAlertButtonPanelVisible(dialog);
+            styleAppDialog(dialog);
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
@@ -1368,7 +1369,9 @@ public class MainActivity extends Activity {
      */
     private void showDownloadManagerDialog() {
         DiagLog.i("ui", "download manager opened");
-        final ScrollView sv = new ScrollView(this);
+        final int downloadListMax = Math.min(dp(360),
+                getResources().getDisplayMetrics().heightPixels * 46 / 100);
+        final ScrollView sv = new MaxHeightScrollView(this, downloadListMax);
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         int pad = dimenPx(R.dimen.space_14);
@@ -1378,7 +1381,7 @@ public class MainActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.min(dp(360), getResources().getDisplayMetrics().heightPixels * 46 / 100)));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final TextView summary = new TextView(this);
         setTextSizeToken(summary, R.dimen.type_caption);
@@ -1465,6 +1468,7 @@ public class MainActivity extends Activity {
 
         dialog.setOnDismissListener(d -> DiagLog.i("ui", "download manager closed"));
         dialog.show();
+        styleAppDialog(dialog);
         refresh[0].run();
     }
 
@@ -1480,7 +1484,7 @@ public class MainActivity extends Activity {
                 if (st.status == WebAssetServer.DlState.DONE && !assetServer.isDownloading(st.name)) continue;
                 String display = ModelNames.label(st.name);
                 LinearLayout item = new LinearLayout(this);
-                item.setOrientation(LinearLayout.HORIZONTAL);
+                item.setOrientation(LinearLayout.VERTICAL);
                 item.setPadding(0, dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_4));
                 TextView tv = new TextView(this);
                 StringBuilder text = new StringBuilder(display).append("\n").append(st.statusText());
@@ -1502,10 +1506,12 @@ public class MainActivity extends Activity {
                 tv.setText(text.toString());
                 setTextSizeToken(tv, R.dimen.type_caption);
                 tv.setTextColor(getColor(R.color.text));
-                item.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                item.addView(tv, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 if (assetServer.isDownloading(st.name)) {
                     LinearLayout actions = new LinearLayout(this);
-                    actions.setOrientation(LinearLayout.VERTICAL);
+                    actions.setOrientation(LinearLayout.HORIZONTAL);
+                    actions.setPadding(0, dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_2));
                     Button pause = dialogButton(assetServer.isPaused(st.name) ? t("继续") : t("暂停"));
                     setTextSizeToken(pause, R.dimen.type_caption);
                     pause.setOnClickListener(v -> {
@@ -1525,9 +1531,13 @@ public class MainActivity extends Activity {
                         toast(t("已取消下载：") + display);
                         refresh[0].run();
                     });
-                    actions.addView(pause);
-                    actions.addView(cancel);
-                    item.addView(actions);
+                    LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    actionLp.setMargins(dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_4), 0);
+                    actions.addView(pause, new LinearLayout.LayoutParams(actionLp));
+                    actions.addView(cancel, new LinearLayout.LayoutParams(actionLp));
+                    item.addView(actions, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 } else if (st.status == WebAssetServer.DlState.FAILED
                         || st.status == WebAssetServer.DlState.CANCELLED
                         || st.status == WebAssetServer.DlState.PAUSED) {
@@ -1538,7 +1548,11 @@ public class MainActivity extends Activity {
                         else toast(t("下载状态已变化，请重试"));
                         refresh[0].run();
                     });
-                    item.addView(retry);
+                    LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    retryLp.topMargin = dimenPx(R.dimen.space_4);
+                    retryLp.bottomMargin = dimenPx(R.dimen.space_2);
+                    item.addView(retry, retryLp);
                 }
                 list.addView(item);
             }
@@ -1589,7 +1603,7 @@ public class MainActivity extends Activity {
         int checked = 0;
         int cur = AppSettings.cacheQuotaMb(this);
         for (int i = 0; i < options.length; i++) if (options[i] == cur) checked = i;
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("缓存容量上限"))
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
                     AppSettings.setCacheQuotaMb(this, options[which]);
@@ -1600,7 +1614,9 @@ public class MainActivity extends Activity {
                     if (refresh != null && refresh[0] != null) refresh[0].run();
                 })
                 .setNegativeButton(t("取消"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
     }
 
     private void confirmDeleteCached(final String name) {
@@ -1940,6 +1956,99 @@ public class MainActivity extends Activity {
                 panel.requestLayout();
             }
         });
+    }
+
+    /**
+     * v1.8.33: shared visual shell for standard dialogs. Keeps AlertDialog semantics and node ids,
+     * while matching the menu card / sheet radius, title hierarchy, action pills and dark surface.
+     */
+    @SuppressLint("DiscouragedApi") // android.R.id.alertTitle is a hidden framework id, not in the public SDK.
+    private void styleAppDialog(final AlertDialog dialog) {
+        if (dialog == null) return;
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        w.setBackgroundDrawableResource(R.drawable.bg_dialog);
+        applyCardDialogWidth(w);
+        w.getDecorView().post(() -> {
+            if (dialog.isShowing()) applyCardDialogWidth(w);
+        });
+        try {
+            w.setDimAmount(0.46f);
+        } catch (Throwable ignored) {
+        }
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        TextView title = titleId == 0 ? null : dialog.findViewById(titleId);
+        if (title != null) {
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, getResources().getDimension(R.dimen.type_title));
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setTextColor(getColor(R.color.text));
+            title.setLetterSpacing(0f);
+        }
+        styleDialogActionButtons(dialog);
+        ensureAlertButtonPanelVisible(dialog);
+    }
+
+    private void styleDialogActionButtons(AlertDialog dialog) {
+        int[] whichButtons = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
+                AlertDialog.BUTTON_NEUTRAL};
+        for (int which : whichButtons) {
+            Button b = dialog.getButton(which);
+            if (b == null) continue;
+            boolean primary = which == AlertDialog.BUTTON_POSITIVE;
+            b.setAllCaps(false);
+            b.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            b.setMinWidth(dimenPx(R.dimen.touch_target_min));
+            b.setPadding(dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_6),
+                    dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_6));
+            b.setBackgroundResource(primary ? R.drawable.bg_btn_primary : R.drawable.bg_btn);
+            b.setTextColor(getColor(primary ? R.color.on_accent : R.color.text));
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_PX, getResources().getDimension(R.dimen.type_body));
+            b.setAllCaps(false);
+            ViewGroup.LayoutParams lp = b.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                mlp.setMargins(dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_2),
+                        dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_2));
+                b.setLayoutParams(mlp);
+            }
+        }
+    }
+
+    /** Custom title row with a stable {@code android.R.id.alertTitle} node and an optional close icon. */
+    @SuppressLint("DiscouragedApi") // android.R.id.alertTitle is a hidden framework id, not in the public SDK.
+    private LinearLayout buildDialogTitleBar(String text, View.OnClickListener closeAction) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dimenPx(R.dimen.space_16), dimenPx(R.dimen.space_6),
+                dimenPx(R.dimen.space_8), dimenPx(R.dimen.space_2));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView title = new TextView(this);
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        if (titleId != 0) title.setId(titleId);
+        title.setText(text);
+        title.setTextColor(getColor(R.color.text));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, getResources().getDimension(R.dimen.type_title));
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) title.setAccessibilityHeading(true);
+        title.setSingleLine(false);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (closeAction != null) {
+            ImageButton close = new ImageButton(this);
+            close.setImageResource(R.drawable.ic_dialog_close);
+            close.setBackgroundResource(R.drawable.bg_icon_button);
+            close.setContentDescription(t("关闭"));
+            close.setPadding(dp(13), dp(13), dp(13), dp(13));
+            close.setOnClickListener(closeAction);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    dimenPx(R.dimen.touch_target_min), dimenPx(R.dimen.touch_target_min));
+            lp.leftMargin = dimenPx(R.dimen.space_8);
+            bar.addView(close, lp);
+        }
+        return bar;
     }
 
     /**
@@ -3763,8 +3872,8 @@ public class MainActivity extends Activity {
             Window w = dialog.getWindow();
             if (w != null) {
                 w.setBackgroundDrawableResource(R.drawable.bg_menu_dialog);
-                applyMenuDialogWidth(w);
-                w.getDecorView().post(() -> applyMenuDialogWidth(w));
+                applyCardDialogWidth(w);
+                w.getDecorView().post(() -> applyCardDialogWidth(w));
             }
             ListView list = dialog.getListView();
             if (list != null) {
@@ -3783,7 +3892,7 @@ public class MainActivity extends Activity {
      * and cap the card at 560dp. The call is repeated after layout so AlertDialog's own sizing
      * cannot replace it.
      */
-    private void applyMenuDialogWidth(Window w) {
+    private void applyCardDialogWidth(Window w) {
         if (w == null) return;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int screenWidth = dm.widthPixels;
@@ -3893,14 +4002,16 @@ public class MainActivity extends Activity {
         for (int i = 0; i < values.length; i++) {
             if (values[i].equals(pref)) { checked = i; break; }
         }
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("界面语言"))
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
                     d.dismiss();
                     applyUiLanguage(values[which]);
                 })
                 .setNegativeButton(t("取消"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
     }
 
     private void applyUiLanguage(final String value) {
@@ -3917,7 +4028,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, t("请等待模型下载完成后再切换界面语言"), Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("切换界面语言？"))
                 .setMessage(t("切换后将重新加载界面，当前页面未保存的转写结果会丢失。"))
                 .setPositiveButton(t("确认切换"), (d, which) -> {
@@ -3928,7 +4039,9 @@ public class MainActivity extends Activity {
                     recreate();
                 })
                 .setNegativeButton(t("取消"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
     }
 
     /**
@@ -3943,14 +4056,16 @@ public class MainActivity extends Activity {
         for (int i = 0; i < values.length; i++) {
             if (values[i].equals(pref)) { checked = i; break; }
         }
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("外观主题"))
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
                     d.dismiss();
                     applyThemeMode(values[which]);
                 })
                 .setNegativeButton(t("取消"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
     }
 
     private void applyThemeMode(final String value) {
@@ -3967,7 +4082,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, t("请等待模型下载完成后再切换外观主题"), Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("切换外观主题？"))
                 .setMessage(t("切换后将重新加载界面，当前页面未保存的转写结果会丢失。"))
                 .setPositiveButton(t("确认切换"), (d, which) -> {
@@ -3976,7 +4091,9 @@ public class MainActivity extends Activity {
                     recreate();
                 })
                 .setNegativeButton(t("取消"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
     }
 
     /**
@@ -4183,7 +4300,7 @@ public class MainActivity extends Activity {
                 t("通知权限：") + notificationPermissionStatusLabel() + t("（点按管理）"),
                 t("录音文件设置…")
         };
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("录制与后台设置"))
                 .setItems(items, (d, which) -> {
                     if (which == 0 || which == 1) {
@@ -4213,7 +4330,15 @@ public class MainActivity extends Activity {
                     }
                 })
                 .setNegativeButton(t("关闭"), null)
-                .show();
+                .create();
+        dialog.show();
+        styleAppDialog(dialog);
+        ListView settingsList = dialog.getListView();
+        if (settingsList != null) {
+            int hpad = dimenPx(R.dimen.space_20) + dimenPx(R.dimen.space_4);
+            settingsList.setPadding(hpad, 0, hpad, dimenPx(R.dimen.space_4));
+            settingsList.setClipToPadding(false);
+        }
     }
 
     /** v1.4.0: recording-library settings (auto-save + how many to keep). */
@@ -4283,7 +4408,9 @@ public class MainActivity extends Activity {
                 .setTitle(t("录音文件设置"))
                 .setView(box)
                 .setNegativeButton(t("关闭"), null)
-                .show();
+                .create();
+        holder[0].show();
+        styleAppDialog(holder[0]);
     }
 
     /** v1.8.2: optional sensitive mode applying FLAG_SECURE to the main window. */
@@ -4415,10 +4542,10 @@ public class MainActivity extends Activity {
         tv.setTextIsSelectable(true);
         tv.setHorizontallyScrolling(false);
         tv.setBackgroundResource(R.drawable.bg_log_panel);
-        tv.setLineSpacing(0f, 1.12f);
+        tv.setLineSpacing(0f, 1.18f);
         tv.setText(t("正在读取日志…"));
-        int pad = dimenPx(R.dimen.space_12);
-        tv.setPadding(pad, dimenPx(R.dimen.space_8), pad, dimenPx(R.dimen.space_8));
+        int pad = dimenPx(R.dimen.space_14);
+        tv.setPadding(pad, dimenPx(R.dimen.space_12), pad, dimenPx(R.dimen.space_12));
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -4435,7 +4562,13 @@ public class MainActivity extends Activity {
         setTextSizeToken(search, R.dimen.type_label);
         search.setTextColor(getColor(R.color.text));
         search.setHintTextColor(getColor(R.color.muted));
-        search.setPadding(dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8), dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8));
+        search.setPadding(dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_8), dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_8));
+        search.setMinHeight(dimenPx(R.dimen.touch_target_min));
+        search.setBackground(null);
+        FrameLayout searchBox = new FrameLayout(this);
+        searchBox.setBackgroundResource(R.drawable.bg_dialog_input);
+        searchBox.addView(search, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final TextView count = new TextView(this);
         setTextSizeToken(count, R.dimen.type_overline);
@@ -4482,31 +4615,34 @@ public class MainActivity extends Activity {
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         chipRow.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < chipLabels.length; i++) {
-            Button chip = dialogButton(chipLabels[i]);
-            chip.setSingleLine(true);
-            chip.setMaxLines(1);
-            chip.setMinHeight(dimenPx(R.dimen.touch_target_min));
-            chip.setMinimumWidth(0);
+            Button chip = dialogChip(chipLabels[i]);
             chips[i] = chip;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.leftMargin = dimenPx(R.dimen.space_6);
+            if (i > 0) lp.leftMargin = dimenPx(R.dimen.space_4);
             chipRow.addView(chip, lp);
         }
         HorizontalScrollView chipScroll = new HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setClipToPadding(false);
+        chipScroll.setPadding(0, dimenPx(R.dimen.space_4), 0, 0);
         chipScroll.addView(chipRow, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.setPadding(dimenPx(R.dimen.space_16), dimenPx(R.dimen.space_4),
+                dimenPx(R.dimen.space_16), dimenPx(R.dimen.space_12));
+        box.addView(searchBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(chipScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(countRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(pageRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // v1.8.26 full-screen console: this initial height fits the large-font regression; once the
         // window is on screen fitLogConsoleViewport() expands it to the remaining viewport height.
-        box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)));
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+        logLp.topMargin = dimenPx(R.dimen.space_8);
+        box.addView(sv, logLp);
 
         final Button bCopy = dialogButton(t("复制本页"));
         final Button bSave = dialogButton(t("下载诊断"));
@@ -4514,8 +4650,20 @@ public class MainActivity extends Activity {
         final Button bClear = dialogButton(t("清空"));
         final Button bAbout = dialogButton(t("关于"));
         final Button bClose = dialogButton(t("关闭"));
-        box.addView(buttonRow(new Button[]{bCopy, bSave, bShare}));
-        box.addView(buttonRow(new Button[]{bClear, bAbout, bClose}));
+        for (Button b : new Button[]{bCopy, bSave, bShare, bClear, bAbout, bClose}) {
+            b.setBackgroundResource(R.drawable.bg_dock_button);
+        }
+        LinearLayout actionBar = new LinearLayout(this);
+        actionBar.setOrientation(LinearLayout.VERTICAL);
+        actionBar.setBackgroundResource(R.drawable.bg_action_bar);
+        actionBar.setPadding(dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_4),
+                dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_4));
+        actionBar.addView(buttonRow(new Button[]{bCopy, bSave, bShare}));
+        actionBar.addView(buttonRow(new Button[]{bClear, bAbout, bClose}));
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionLp.topMargin = dimenPx(R.dimen.space_8);
+        box.addView(actionBar, actionLp);
 
         final String[] shownLog = new String[]{""};
         final LogFilter.Index[] index = new LogFilter.Index[]{LogFilter.index("")};
@@ -4643,11 +4791,16 @@ public class MainActivity extends Activity {
         final ScrollView page = new ScrollView(this);
         page.setFillViewport(false);
         page.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        LinearLayout dialogTitle = buildDialogTitleBar(t("诊断日志"), v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+        });
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(t("诊断日志"))
+                .setCustomTitle(dialogTitle)
                 // v1.6.4: the outer scroll view keeps the action rows reachable at large fonts on short screens.
                 .setView(page)
                 .create();
+        dialogRef[0] = dialog;
 
         bRefresh.setOnClickListener(v -> {
             DiagLog.i("ui", "diagnostics log refresh requested");
@@ -4726,24 +4879,35 @@ public class MainActivity extends Activity {
 
         dialog.show();
         applyConsoleWindow(dialog);
-        fitLogConsoleViewport(box, sv);
+        fitLogConsoleViewport(dialog, box, sv);
         reload[0].run();
     }
 
     /** Size the log view to the remaining console height; the outer ScrollView still handles overflow. */
-    private void fitLogConsoleViewport(final LinearLayout box, final ScrollView logView) {
+    @SuppressLint("DiscouragedApi") // android.R.id.topPanel is a hidden framework id used for the dialog inset.
+    private void fitLogConsoleViewport(final AlertDialog dialog, final LinearLayout box, final ScrollView logView) {
         final Runnable fit = () -> {
-            if (box.getHeight() <= 0 || !(box.getParent() instanceof View)) return;
-            int fixed = 0;
+            if (dialog == null || !dialog.isShowing() || box.getHeight() <= 0
+                    || !(box.getParent() instanceof View) || dialog.getWindow() == null) return;
+            View decor = dialog.getWindow().getDecorView();
+            int topId = getResources().getIdentifier("topPanel", "id", "android");
+            View topPanel = topId == 0 ? null : dialog.findViewById(topId);
+            int available = decor.getHeight() - (topPanel == null ? 0 : topPanel.getHeight());
+            if (available <= 0) return;
+            View page = (View) box.getParent();
+            ViewGroup.LayoutParams pageLp = page.getLayoutParams();
+            if (pageLp != null && pageLp.height != available) {
+                pageLp.height = available;
+                page.setLayoutParams(pageLp);
+            }
+            int fixed = box.getPaddingTop() + box.getPaddingBottom();
             for (int i = 0; i < box.getChildCount(); i++) {
                 View c = box.getChildAt(i);
                 if (c == logView || c.getVisibility() == View.GONE) continue;
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
                 fixed += c.getHeight() + lp.topMargin + lp.bottomMargin;
             }
-            int viewport = ((View) box.getParent()).getHeight();
-            if (viewport <= 0) return;
-            int want = Math.max(dp(120), viewport - fixed);
+            int want = Math.max(dp(140), available - fixed);
             LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) logView.getLayoutParams();
             if (llp.height != want) {
                 llp.height = want;
@@ -5042,9 +5206,41 @@ public class MainActivity extends Activity {
         b.setTextColor(getColor(R.color.text));
         b.setAllCaps(false);
         b.setMinWidth(0);
-        b.setPadding(dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_6));
+        b.setPadding(dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_6));
         b.setBackgroundResource(R.drawable.bg_btn);
         setupButtonText(b, R.dimen.type_button_compact_min, R.dimen.type_button_compact_max, 2);
+        return b;
+    }
+
+    /** Scroll view that wraps short content but never grows past a fixed cap (keeps dialogs compact). */
+    private static final class MaxHeightScrollView extends ScrollView {
+        private final int maxHeight;
+
+        MaxHeightScrollView(Context context, int maxHeight) {
+            super(context);
+            this.maxHeight = maxHeight;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int capped = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            super.onMeasure(widthMeasureSpec, capped);
+        }
+    }
+
+    /** v1.8.31: compact filter chip used by the diagnostic console (48dp hit target, 12sp cap). */
+    private Button dialogChip(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(getColor(R.color.text));
+        b.setBackgroundResource(R.drawable.bg_btn);
+        b.setSingleLine(true);
+        b.setMaxLines(1);
+        b.setGravity(Gravity.CENTER);
+        b.setMinWidth(0);
+        b.setPadding(dimenPx(R.dimen.space_10), 0, dimenPx(R.dimen.space_10), 0);
+        setupButtonText(b, R.dimen.type_button_compact_min, R.dimen.type_caption, 1);
         return b;
     }
 

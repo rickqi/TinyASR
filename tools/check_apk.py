@@ -8,7 +8,9 @@ Verifies, without a device:
   - exact permission set (any change must be an explicit edit here + in the docs)
   - RecordingProvider present with authority/exported/grant flags (aapt2 xmltree)
   - v2 + v3 signatures valid, expected signing certificate, zipalign 4-byte page alignment
-  - ZIP entries: no bundled models, assets present
+  - ZIP entries: no bundled ASR models; the experimental tiny TTS runtime assets
+    (lvdou-tts under assets/web/tts, non-commercial weights; Kanti Tiny under
+    assets/web/tts/kanti, Apache-2.0) and their notices/licenses are present
   - classes.dex contains the expected classes
   - packaged page/manifest/licenses are byte-identical to the repository sources
   - boot CHANGELOG current-version line matches versionName / versionCode
@@ -47,10 +49,18 @@ REQUIRED_CLASSES = [
 REQUIRED_ASSETS = [
     "assets/web/index.html", "assets/web/index_en.html", "assets/web/capability.html",
     "assets/web/tinyasr.wasm", "assets/web/tinyasr-relaxed.wasm",
+    "assets/web/tts/engine.js", "assets/web/tts/kanti-client.js", "assets/web/tts/read-aloud.js",
+    "assets/web/tts/lvdou.wasm", "assets/web/tts/g2p.wasm",
+    "assets/web/tts/lvdou.lvd", "assets/web/tts/g2p-dict.zg2u",
+    "assets/web/tts/kanti/index.js", "assets/web/tts/kanti/core.js", "assets/web/tts/kanti/voice.js",
     "assets/model-manifest.json", "assets/licenses/CHANGELOG.md", "assets/licenses/PRIVACY.md",
     "assets/licenses/CHANGES.md", "assets/licenses/THIRD_PARTY_NOTICES.md",
     "assets/licenses/tinyasr-LICENSE.txt", "assets/licenses/CHANGELOG_en.md",
     "assets/licenses/PRIVACY_en.md", "assets/licenses/CHANGES_en.md",
+    "assets/licenses/lvdou-MIT-LICENSE.txt", "assets/licenses/lvdou-MODEL-LICENSE.md",
+    "assets/licenses/lvdou-NOTICE.md",
+    "assets/licenses/kanti-LICENSE.txt", "assets/licenses/kanti-NOTICE.txt",
+    "assets/licenses/kanti-CMUDICT-LICENSE.txt",
 ]
 DOC_MAP = [
     ("CHANGELOG.md", "assets/licenses/CHANGELOG.md"),
@@ -69,6 +79,7 @@ PAGE_MARKERS = [
     "__tinyasrRecordingTimelineEncoded", "__tinyasrTimelineData",
     "__tinyasrDiagEvent", 'phase: "first_text"', 'phase: "model_loaded"',
     "also after resizes or manual scrolls",
+    'src="tts/engine.js"', 'src="tts/kanti-client.js"', 'src="tts/read-aloud.js"',
 ]
 OLD_PERMISSION_CHECK_NOTE = "If a permission is added/removed, update EXPECTED_PERMISSIONS here and the docs/PRIVACY.md."
 
@@ -131,10 +142,16 @@ def main():
         print("APK_CHECK_FAILED: cannot open APK as ZIP: %s" % e)
         return 1
     model_entries = [n for n in names if n.lower().endswith(MODEL_EXTS)]
-    check("no model files bundled (%s)" % ", ".join(MODEL_EXTS), not model_entries, str(model_entries[:5]))
+    check("no ASR model files bundled (%s)" % ", ".join(MODEL_EXTS), not model_entries, str(model_entries[:5]))
     check("assets/web/index.html present", "assets/web/index.html" in names)
     for asset in REQUIRED_ASSETS:
         check("asset present: " + asset, asset in names)
+    for asset in REQUIRED_ASSETS:
+        if asset.startswith("assets/web/tts/") or "lvdou-" in asset or "kanti-" in asset:
+            rp = os.path.join(root, "app", "src", "main", *asset.split("/"))
+            if asset in names and os.path.isfile(rp):
+                check("packaged %s identical to repo" % asset,
+                      sha256_bytes(z.read(asset)) == sha256(rp))
 
     # ---- packaged page / manifest / docs vs repo ----
     repo_page = os.path.join(root, "app", "src", "main", "assets", "web", "index.html")

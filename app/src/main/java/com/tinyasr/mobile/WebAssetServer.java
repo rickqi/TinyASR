@@ -82,7 +82,9 @@ final class WebAssetServer {
             + "base-uri 'none'; form-action 'none'";
 
     private static final Set<String> WEB_ASSETS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "index.html", "index_en.html", "capability.html", "tinyasr.wasm", "tinyasr-relaxed.wasm")));
+            "index.html", "index_en.html", "capability.html", "tinyasr.wasm", "tinyasr-relaxed.wasm",
+            "tts/engine.js", "tts/kanti-client.js", "tts/read-aloud.js", "tts/lvdou.wasm", "tts/g2p.wasm",
+            "tts/lvdou.lvd", "tts/g2p-dict.zg2u", "tts/kanti/index.js", "tts/kanti/core.js", "tts/kanti/voice.js")));
 
     /** v1.6.9: pre-start capability probe page (local asset only, never grants bridge trust). */
     static final String CAPABILITY_URL = "https://" + HOST + "/web/capability.html";
@@ -349,14 +351,15 @@ final class WebAssetServer {
         try (InputStream in = appContext.getAssets().open("web/" + rel)) {
             data = readAll(in);
         }
-        String mime = rel.endsWith(".html") ? "text/html" : rel.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+        String mime = rel.endsWith(".html") ? "text/html" : rel.endsWith(".wasm") ? "application/wasm"
+                : rel.endsWith(".js") ? "application/javascript" : "application/octet-stream";
         Map<String, String> headers = baseHeaders();
         headers.put("Content-Length", Integer.toString(data.length));
         headers.put("Cache-Control", "no-cache");
         headers.put("X-Content-Type-Options", "nosniff");
         headers.put("Referrer-Policy", "no-referrer");
         if (rel.endsWith(".html")) headers.put("Content-Security-Policy", CSP);
-        return new WebResourceResponse(mime, rel.endsWith(".html") ? "utf-8" : null, 200, "OK", headers, new ByteArrayInputStream(data));
+        return new WebResourceResponse(mime, rel.endsWith(".html") || rel.endsWith(".js") ? "utf-8" : null, 200, "OK", headers, new ByteArrayInputStream(data));
     }
 
     /**
