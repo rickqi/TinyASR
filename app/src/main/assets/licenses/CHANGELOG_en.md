@@ -1,6 +1,15 @@
 # Changelog
 
-Current version: **1.8.33** (versionCode 57)
+Current version: **1.8.34** (versionCode 58)
+
+## 1.8.34 - 2027-01-02 | Engine-aware read-aloud labels: English TTS stays English, both show experimental + model short name (test build, not release-signed)
+
+> This is still a test/debug build using the existing Android Debug certificate. No new certificate is issued, this is not a release-signed build, and it cannot upgrade over official 1.7.0. Compared with 1.8.33, this version changes only the experimental read-aloud UI wording, stale-status clearing, accessibility names and associated tests/documentation. The recognition engine, WASM, ASR model manifest, TTS models/weights, seven permissions, Java, `UiText` (700 entries) and `web_i18n` (103 entries) are unchanged.
+
+- **Two-line pill, language follows the engine**: The `read-aloud.js` button's main label is `Read aloud` in the English UI and its localized Chinese equivalent in the Chinese UI (`Stop` while playing, localized as well), and its second line is `experimental · lvdou` or `experimental · Kanti Tiny` (the word "experimental" is localized in the Chinese UI, while the model short name is unchanged). Kanti Tiny is an English voice engine, so its button, loading/synthesis/playing/done/stopped/error messages, tooltip and accessible name stay English even in the Chinese UI; lvdou follows the page language. Full model and license details remain in the tooltip and `aria-label`.
+- **State and API**: Changing the transcript text or engine clears the previous engine's completion/error message, so a Chinese lvdou completion note can no longer sit next to an English Kanti button. `window.__tinyasrTTS.state()` keeps `engine`, `buttonLabel` and other existing fields and adds `model`, `experimental: true` and `buttonSublabel`. Routing is unchanged: Chinese (including mixed text) goes to lvdou; pure English with transcript language en/unset goes to Kanti; other languages stay hidden.
+- **Tests and verification**: `tools/test_web_patch.py` updates the `read-aloud.js` hash (`48851a6b…`) and adds static label contracts; `tools/android_tts_offline_check.py` verifies the main/secondary labels per engine and page language. New `tools/web_tts_label_check.py` runs Chrome with CSP intact and non-local requests blocked, covering zh/en pages × zh/en transcripts, playback/completion/stop, hidden French and a 412px layout (`BROWSER_TTS_LABELS_OK`; all requests local). On the Android 15 emulator in airplane mode, `ANDROID_TTS_OFFLINE_OK` covers both 24 kHz engines, playback/stop and 10 local resources; `PATCH_TEST_OK`, Node probes and `APK_CHECK_OK` pass. The full `ci.ps1`, WSL Piper E2E, 200% font check and 74-item physical-device checklist were not rerun.
+- **Documentation and screenshots**: The 27 Android screenshots were still captured on 1.8.33 (02/08/25/26 show the old read-aloud labels); no Android screenshots were recaptured for this release. The 412px browser verification screenshots for the new labels are emitted by `tools/web_tts_label_check.py`; full records are in `TEST-REPORT.md`.
 
 ## 1.8.33 - 2027-01-02 | Visual consistency upgrade: unified dialogs, refined diagnostic console and lightweight status chip (test build, not release-signed)
 

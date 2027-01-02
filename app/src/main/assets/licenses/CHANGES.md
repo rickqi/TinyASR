@@ -61,6 +61,8 @@
 
 34. **v1.8.33 视觉一致性升级（页面 CSS token、状态芯片与几何规则；识别逻辑/WASM/ASR 模型/权限未改）**：`prepare_web_assets.py` 的移动端 CSS 新增三档圆角 token（`--radius-sm: 12px`、`--radius-md: 18px`、`--radius-lg: 28px` 及 `--radius-pill`）与阴影 token（`--shadow-soft`、`--shadow-accent`、`--shadow-live`，配合既有 `--shadow-card`），应用于录音卡、结果卡、时间块、语种芯片、播放器、下拉与更多菜单；保持 `bg`/`surface`/`surface-soft` 三档表面。`#tinyasrTopRow #status` 由通栏软条改为内容宽度的紧凑胶囊（12sp、前置状态点、最大宽度 100%，长状态仍可换行），顶部行 `align-items: flex-start`。不改变识别逻辑、WASM、TTS/ASR 模型、权限或命名钩子（仍 71 个）；重新生成 `index.html` 144,933 字节（SHA-256 `ff376f7fd7fb240e09b16ee4115d01814bcd671d975998201a1818c60f5aefc3`）与 `index_en.html` 144,628 字节（SHA-256 `1c0b9c3bd1b70f558f108bfb4e5d21bf81369611cafe4c0c8d6774edbf25e6a8`），英文页无 CJK。原生侧同步在 `MainActivity` 中统一常用对话框视觉（`styleAppDialog()`、`applyCardDialogWidth()`、胶囊操作按钮与暗色 `bg_dialog` 描边）、精修诊断控制台（自绘标题栏与图标关闭、填充式搜索框、紧凑筛选 chips、统一圆角底部操作栏与按窗口高度分配日志视口），并将 `dimens.xml` 圆角统一为 `radius_small/medium/large`（14/18/28dp）；详见 `CHANGELOG.md` 与 `TEST-REPORT.md` 的 v1.8.33 记录。
 
+35. **v1.8.34 朗读按钮按引擎本地化并标注实验与模型**：`read-aloud.js` 把按钮改为两行胶囊（主文案 `朗读`/`Read aloud`，播放中 `停止`/`Stop`；副文案 `实验 · lvdou` / `experimental · lvdou` / `experimental · Kanti Tiny`）；Kanti Tiny 的按钮、状态、tooltip 与无障碍名称始终英文，lvdou 跟随页面语言；切换转写或引擎时清除上一引擎的旧状态；`state()` 新增 `model`/`experimental`/`buttonSublabel`。路由、TTS 模型/权重、页面生成脚本与生成后的页面字节均未改。
+
 ## 本应用新增代码的许可
 
 本应用新增的原生壳与工具代码（`app/src/main/java/com/tinyasr/mobile/*.java`、`tools/*.py`、`build-apk.ps1`）同样以 **GPL-3.0-or-later** 发布，以与上游 tinyasr 及衍生 Web 页面保持一致。完整许可证见 `LICENSE`（与上游 GPL-3.0 文本相同）及 `tinyasr-LICENSE.txt`。

@@ -1,6 +1,15 @@
 # 版本更新日志 / 版本更新信息
 
-当前版本：**1.8.33**（versionCode 57）
+当前版本：**1.8.34**（versionCode 58）
+
+## 1.8.34 — 2027-01-02｜朗读按钮本地化：英文 TTS 始终英文，统一标注实验与模型简称（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。相对 1.8.33，本版只调整实验性离线朗读的界面文案、旧状态清理、可访问性名称与对应测试文档；识别引擎、WASM、ASR 模型清单、TTS 模型与权重、7 项权限、Java、`UiText`（700 条）与 `web_i18n`（103 条）均未改。
+
+- **两行胶囊与引擎语言**：`read-aloud.js` 的按钮主文案为 `朗读` / `Read aloud`（播放中 `停止` / `Stop`），副文案显示 `实验 · lvdou`、`experimental · lvdou` 或 `experimental · Kanti Tiny`。Kanti Tiny 是英语语音引擎，其按钮、进度/完成/停止/错误状态、tooltip 与无障碍名称在中文界面下也保持英文；lvdou 跟随页面语言。完整模型与许可说明保留在 tooltip 和 `aria-label`。
+- **状态与 API**：切换转写文本或引擎时清除上一引擎的完成/错误提示，避免中文 lvdou 完成提示与英文 Kanti 按钮同时出现。`window.__tinyasrTTS.state()` 保留 `engine`、`buttonLabel` 等旧字段，新增 `model`、`experimental: true` 与 `buttonSublabel`。路由不变：含中文→lvdou；纯英文且转写语言为 en/空→Kanti；其他语言隐藏。
+- **测试与验证**：`tools/test_web_patch.py` 更新 `read-aloud.js` 哈希（`48851a6b…`）并增加静态标签契约；`tools/android_tts_offline_check.py` 按引擎与页面语言校验主副标签。新增 `tools/web_tts_label_check.py`：Chrome 不绕过 CSP、阻止非本地请求，覆盖中英文页面 × 中英文转写、播放/完成/停止、法语隐藏与 412px 布局（`BROWSER_TTS_LABELS_OK`，网络请求全部本地）。Android 15 模拟器飞行模式下 `ANDROID_TTS_OFFLINE_OK`（中英文 24 kHz 合成、播放/停止与 10 个本地资源）；`PATCH_TEST_OK`、Node 探针与 `APK_CHECK_OK`。未重跑完整 `ci.ps1`、WSL Piper E2E、200% 字体检查与 74 项真机清单。
+- **文档与截图**：27 张 Android 操作截图仍为 1.8.33 采集（其中 02/08/25/26 显示旧的朗读标签）；本版未重拍 Android 截图。新标签的 412px 浏览器验证截图由 `tools/web_tts_label_check.py` 输出，完整记录见 `TEST-REPORT.md`。
 
 ## 1.8.33 — 2027-01-02｜视觉一致性升级：统一对话框、诊断控制台与轻量状态芯片（非正式签名测试版）
 

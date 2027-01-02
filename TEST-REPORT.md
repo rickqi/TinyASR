@@ -1,7 +1,33 @@
-# TinyASR Android 构建与验证记录（当前源码 v1.8.33，开发调试版）
+# TinyASR Android 构建与验证记录（当前源码 v1.8.34，开发调试版）
 
 > **当前节奏（2026-12-31 用户决定）**：暂不进行正式签名发布，只提供开发调试 APK（复用既有 Android Debug 证书、`android:debuggable=true`；不签发新证书）；**每个版本递增后生成并保留一份 `dist/TinyASR-Android-<version>-debug.apk` 与 `.sha256`，只用于测试**。正式签名待原发布密钥可用后再进行。实体真机已安装 1.7 且运行正常、可获取日志，仍不进行实体设备 adb 连接、推送或直接安装 APK；74 项真机验证暂缓。以下历史段落中的“延后至 v2.0 前”为当时记录。
 
+
+## v1.8.34 朗读按钮本地化：英文 TTS 始终英文，统一标注实验与模型简称（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。相对 1.8.33，本版只调整实验性离线朗读的界面文案、旧状态清理、可访问性名称与对应测试/文档；识别引擎、WASM、ASR 模型清单、TTS 模型与权重、7 项权限、Java、`UiText`（700 条）与 `web_i18n`（103 条）未改。
+
+### 改动
+
+- **两行胶囊与引擎语言**：`read-aloud.js` 按钮主文案 `朗读` / `Read aloud`（播放中 `停止` / `Stop`），副文案 `实验 · lvdou`、`experimental · lvdou` 或 `experimental · Kanti Tiny`。Kanti Tiny 是英语语音引擎，按钮、加载/合成/播放/完成/停止/错误状态、tooltip 与无障碍名称在中文界面也保持英文；lvdou 跟随页面语言。完整模型与许可说明保留在 tooltip 与 `aria-label`。路由不变：含中文→lvdou；纯英文且转写语言为 en/空→Kanti；其他语言隐藏。
+- **旧状态清理与状态 API**：切换转写文本或引擎时清除上一引擎的完成/错误提示，避免中文 lvdou 完成提示与英文 Kanti 按钮同时出现。`window.__tinyasrTTS.state()` 保留 `engine`、`buttonLabel` 等旧字段，新增 `model`、`experimental: true` 与 `buttonSublabel`。`read-aloud.js` 最终 **21,060 字节**，SHA-256 `48851a6b0fa73f3796dd92906bb49a6de9ddbf65462eb1a347e16998a55b0eaa`。
+- **回归与工具**：`tools/test_web_patch.py` 更新 `read-aloud.js` 哈希与静态标签契约（实验标记、模型简称、引擎语言选择、`buttonSublabel`、`state.uiKey`），并按脚本要求检查是否残留旧文案；`tools/android_tts_offline_check.py` 按引擎与页面语言计算并断言主/副标签、播放中 `Stop`/`停止`、完成与停止后的空闲标签。新增 `tools/web_tts_label_check.py`：本机 Chrome 不绕过 CSP、阻止非本地请求，覆盖中英文页面 × 中英文转写、播放/完成/停止、法语隐藏、旧状态清理与 412×915 布局；默认把结果与截图写到 `%TEMP%\tinyasr-tts-label-verification`（可用 `TINYASR_TTS_LABEL_OUT` 覆盖）。
+- **包内文档**：根目录 `CHANGELOG.md`/`CHANGELOG_en.md` 新增 1.8.34 章节（英文版不含 CJK）、`CHANGES.md`/`CHANGES_en.md` 新增第 35 项、`PRIVACY.md`/`PRIVACY_en.md` 更新两处朗读按钮说明；构建脚本将上述文件同步进 APK，最终包内文档与构建根文档一致。
+- **截图边界**：27 张 Android 操作截图仍为 1.8.33 采集，未针对 1.8.34 重拍；`02`/`08`/`25`/`26` 显示旧的单行朗读标签“朗读（实验）/`Read aloud (beta)`”。当前两行标签的可视验证由 Chrome 探针输出 412×915 截图，**不是** Android 截图。README、AGENTS 与 DEVELOPMENT 已注明该边界。
+
+### 构建、自动化与发布校验
+
+- **最终 APK**：`dist/TinyASR-Android-1.8.34-debug.apk`，**1,742,511 字节 / 1.66 MiB**，version **1.8.34 / versionCode 58**，**77 条目**，SHA-256 `3525f65906cc96794c7c9de4384f148ddb989c412cdeadbf33ecce8a9de6f868`（`.sha256` 一致；保留 1.8.33 `d7fe91b8…`、1.8.32 `b3debbd7…` 等历史 APK）。Debug 证书 SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`，`android:debuggable=true`，非正式签名。
+- **独立快照重建**：从共享工作区复制两个独立临时快照（排除 `.git`/`build`/`dist`，`%TEMP%\tinyasr-tts-label-final-b` 与 `-final-c`），分别运行 `build-apk.ps1 -Debuggable -Sdk D:\tools\android-sdk`，均退出 0，输出 1,742,511 字节与同一 SHA-256 `3525f659…`，两次字节一致；最终 `dist/` 文件即该快照的输出。
+- **APK 检查**：`python tools\check_apk.py --apk <APK> --root <构建快照> --version-name 1.8.34 --version-code 58 --cert-sha256 35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f` 退出 0：`APK_CHECK_OK ... size=1742511 sha256=3525f659... entries=77`。期间发现英文包内文档混入中文标签导致 3 个 `packaged ..._en.md contains no CJK characters` 失败；移除英文文档中的 CJK 后重建并通过。`check_apk.py` 默认 `--cert-sha256` 是正式发布证书，因此调试包必须显式传入 Debug 摘要，否则会多报签名证书不匹配。
+- **页面契约与离线 Node**：在 `-final-b` 快照运行 `python -X utf8 tools\test_web_patch.py --root . --src-web D:\codes\tinyasr\web` 退出 0：`PATCH_TEST_OK page_sha256=ff376f7fd7fb240e09b16ee4115d01814bcd671d975998201a1818c60f5aefc3 bytes=144933 en_page_sha256=1c0b9c3bd1b70f558f108bfb4e5d21bf81369611cafe4c0c8d6774edbf25e6a8 en_bytes=144628`；lvdou 探针 75,264 样本/3.136 秒/RMS 0.1450/峰值 0.8190/`343a802f`，Kanti 探针 116,736 样本/4.864 秒/RMS 0.1126/峰值 0.6039/`e2d727c9`，两个脚本 `node --check` 通过。
+- **Chrome 标签回归（不绕过 CSP）**：`python -X utf8 tools\web_tts_label_check.py` 退出 0：`BROWSER_TTS_LABELS_OK cases=4 languages=zh/en engines=lvdou/kanti network_requests=32`；32 个请求全部本地、被阻止的外部请求 0、页面错误 0、控制台错误 0。四组合空闲/激活/完成文案：中文页+中文=`朗读` / `实验 · lvdou`、激活 `停止`、完成 `离线朗读完成`；中文页+英文=`Read aloud` / `experimental · Kanti Tiny`、激活 `Stop`、完成 `Offline read-aloud complete`；英文页+中文=`Read aloud` / `experimental · lvdou`、英文状态；英文页+英文=`Read aloud` / `experimental · Kanti Tiny`、英文状态。Kanti 在中文页走完播放、完成与二次点击停止（状态 `Offline read-aloud stopped`）；法语转写在两页均隐藏；切换转写/引擎后旧状态已清空；412×915 下按钮在 `#resultInfo` 内且不与复制/字数重叠，按钮/结果栏/文档横向滚动溢出均为 0。各组合已播放 2 句，整段播放（含合成）耗时约 5.6–8.3 秒；按钮在 412px 视口下均高 48px、宽 103–166px。
+- **Android 离线 TTS（最终 APK）**：`python -X utf8 tools\android_tts_offline_check.py --apk dist\TinyASR-Android-1.8.34-debug.apk --serial emulator-5554` 在本会话专用 `tinyasr_test` AVD（Android 15/API 35，aosp_atd，非另一会话的 emulator-5564）退出 0：`ANDROID_TTS_OFFLINE_OK package=com.tinyasr.mobile serial=emulator-5554 version=1.8.34(58) sampleRate=24000 samples=186336 duration=7.764 rms=0.1450 peak=0.8190 en_samples=116736 en_duration=4.864 en_rms=0.1126 en_peak=0.6039 sentences=2+2 cn_play_ms=9636 en_play_ms=7416 resources=tts/engine.js,tts/g2p-dict.zg2u,tts/g2p.wasm,tts/kanti-client.js,tts/kanti/core.js,tts/kanti/index.js,tts/kanti/voice.js,tts/lvdou.lvd,tts/lvdou.wasm,tts/read-aloud.js offline=airplane_mode_on=1`。10 个 TTS 资源全部来自 `https://appassets.androidplatform.net/web/tts/`；中英文 WebAudio 实际播放/完成/停止、`Read aloud` / `experimental · lvdou` 与 `Read aloud` / `experimental · Kanti Tiny` 标签、法语隐藏、网络恢复 `0/1/1` 均通过。该次 Android 运行的页面语言为 `en`；中文界面 + 英文 Kanti 组合由 Chrome 探针覆盖，Android 未额外切到中文界面复测。
+- **未运行**：本轮未运行完整 `ci.ps1`、JVM 375、Android Lint、91 步冒烟、200% 字体/触控检查、Windows/WSL E2E、SPDX、源码包/发布清单生成、1.8.33→1.8.34 覆盖升级、`--avd` 自启停、独立冷启动与 1.8.13 运行时检查；74 项真机清单仍全部待实体设备执行。`build/verification` 在并发构建期间曾被清空，因此本轮日志先写入系统临时目录，文档定稿后归档到 `build/verification/v1.8.34-*`（见下）。
+
+### 日志
+
+临时工作日志归档（不入 APK/源码包）：`v1.8.34-build-b.log`、`v1.8.34-build-c.log`（两次独立重建）、`v1.8.34-check-apk.log`（快照 APK 检查）、`v1.8.34-dist-check-apk.log`（`dist` 最终包与构建根文档一致性检查）、`v1.8.34-patch.log`（页面契约与 Node）、`v1.8.34-browser.log` 与 `v1.8.34-browser/`（`results.json` 及 8 张 412×915 验证截图：4 组合空闲图 + 4 组合播放中图）、`v1.8.34-android.log`（最终 APK 的 Android 离线 TTS）。最终 APK 以 `-final-b`/`-final-c` 快照为准；共享工作区此后只有根文档更新，不改变 APK 字节。
 
 ## v1.8.33 视觉一致性升级：统一对话框、诊断控制台与轻量状态芯片（2027-01-02，非正式签名）
 
@@ -23,11 +49,12 @@
 - **自动化门禁**：JVM **375**（`JAVA_TESTS_OK`；`TranscriptSearchTest` 24 项通过）、模型清单 `MANIFEST_CHECK_OK entries=41`、Lint 包装器 **35**、发布工具 **52**、模型夹具 **17**、SPDX `SPDX_OK files=79 license=GPL-3.0-or-later`、Android Lint **`LINT_OK errors=0 warnings=0 issues=0`**。首次 Lint 发现新增标题栏在 minSdk 26 上直接调用 API 28 的 `setAccessibilityHeading`（NewApi 错误）及 3 条隐藏资源 `getIdentifier` 的 DiscouragedApi 警告，已加版本保护与限定范围抑制后复跑 0/0，APK 随后重建并重跑 APK 检查、JVM、页面契约、Lint、独立副本重建、字体检查与冒烟；日志 `build/verification/v1.8.33-{lint,jvm,lint-tests,release-tests,fetch-tests,spdx}.log`。
 - **200% 字体/触控检查**：`python tools\android_font_scale_check.py --apk dist\TinyASR-Android-1.8.33-debug.apk --serial emulator-5564 --sdk D:\tools\android-sdk --timeout 45 --isolate-offline` 在最终 APK 上 `FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5564 font_scale=2.0 original=1.0 screen=1080x1920 density=420 main_buttons=4 menu_items=14 ... ui_actions=80`（新增/改版对话框全部纳入 `edit_dialog`、`diagnostics_dialog`、`language_dialog`、`theme_dialog`、`page_history_confirm`、`diagnostics_clear_confirm`、`diagnostic_download_confirm`、`diagnostic_share_confirm` 等断言），cleanup 回读 `font_scale='1.0'`，网络恢复 `airplane_mode_on=0 wifi_on=1 mobile_data=1`；日志 `build/verification/v1.8.33-font-scale.log`。
 - **91 步冒烟**：`python tools\android_smoke.py --apk dist\TinyASR-Android-1.8.33-debug.apk --serial emulator-5564 --sdk D:\tools\android-sdk` 退出 0：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5564 ui_actions=91`；诊断日志分页/搜索/清除/刷新/复制本页/脱敏与未脱敏导出/分享/关于/清空、下载管理、后台策略与页面历史全部通过；忽略 1 个非 TinyASR 进程的 FATAL block（系统分享接收端），clean exit markers，无应用致命崩溃；日志 `build/verification/v1.8.33-smoke.log`。
+- **并发说明**：本报告定稿与最终 1.8.33 构建后，共享工作区被并行会话继续推进为 1.8.34/58（朗读按钮两行标签本地化），其更新了 CHANGELOG/CHANGES/PRIVACY 与打包资产并生成 `dist/TinyASR-Android-1.8.34-debug.apk`；这些改动未被回滚。因此对 1.8.33 的当前工作树重跑 `check_apk.py` 会因随包文档已被 1.8.34 更新而报告文档不一致；本报告保留 1.8.33 构建时的 `APK_CHECK_OK` 日志与产物，1.8.34 的验证与最终 APK 记录见本报告 §v1.8.34。
 - **截图与文档校验**：`docs/screenshots/` 27 张 PNG 全部 1080×1920；README 引用 27 张且无未引用/缺失；`docs/DEVELOPMENT.md` §9 列出 27 行且与文件集合一致；`git diff --check` 通过。
 
 ### 手动 / 模拟器验证（Android 15 API 35，`aosp_atd`，私有 AVD `tinyasr_vis`，`emulator-5564`）
 
-- 在最终 APK 上通过真实应用流程（应用内界面语言/外观主题对话框、`ACTION_SEND` 导入本机 TTS WAV、真实模型下载与转写、飞行模式离线朗读、真实授权开始录音）重采 24 张截图；逐张检查浅/深色对话框卡片、胶囊按钮、诊断控制台标题栏/关闭图标/填充搜索框/紧凑 chips/底部圆角操作栏、画布与状态胶囊未见裁切或重叠；200% 字体检查在最终 APK 上再次通过。
+- 在 2027-01-02 的 1.8.33 构建上通过真实应用流程（应用内界面语言/外观主题对话框、`ACTION_SEND` 导入本机 TTS WAV、真实模型下载与转写、飞行模式离线朗读、真实授权开始录音）重采 24 张截图；其中 `02`/`08`/`25`/`26` 的朗读按钮显示标签本地化前的旧单行文案，随后合入的两行朗读标签已包含在最终 1.8.33 APK 中（该标签改动由并行会话继续为 1.8.34），这 4 张图未及重拍，因此最终包与这 4 张图的朗读按钮文案不完全一致；逐张检查浅/深色对话框卡片、胶囊按钮、诊断控制台标题栏/关闭图标/填充搜索框/紧凑 chips/底部圆角操作栏、画布与状态胶囊未见裁切或重叠；200% 字体检查在最终 APK 上再次通过。
 - 诊断控制台保留 `alertTitle` 与 9 个操作按钮/功能：91 步冒烟实际完成分页、搜索、清除搜索、缓存刷新、复制、诊断包下载（取消/脱敏/未脱敏）、分享（取消/选择器）、关于、清空（取消/确认）并验证导出内容；字体检查确认 9 个操作按钮在 200% 字体下可见、不重叠、≥48dp。
 - 离线朗读截图在最终 APK 上以飞行模式、关闭 Wi‑Fi/移动数据重采：中文显示“离线朗读：正在播放第 2/2 句…”，英文显示 `Offline read-aloud: playing sentence 2/3…`；`05`/`06`/`11` 沿用旧图（对应底部面板画面未改），其余 24 张均为 1.8.33 最终包画面。
 - 新增录音态截图：授予 `RECORD_AUDIO` 后点击“● 开始录音”，顶部胶囊显示“正在聆听…”，径向环/计时/“■ 停止”主按钮生效，停止后显示“已停止。”；模拟器无真实音频输入，电平为最小值。
