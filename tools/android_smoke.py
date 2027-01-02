@@ -940,7 +940,7 @@ class Smoke:
         edit_btn = next(n for n in nodes if n["rid"] == PACKAGE + ":id/btn_edit")
         self.tap(edit_btn)
         nodes = self.wait_nodes(
-            lambda ns: self.find_text(ns, ["Edit / paste text", "编辑 / 粘贴文本"], exact=True) is not None,
+            lambda ns: self.find_text(ns, ["Text tools", "文本工具"], exact=True) is not None,
             12, "edit/paste dialog")
         paste_btn = self.find_button(nodes, ["Paste", "粘贴"])
         if paste_btn is None:

@@ -1,6 +1,51 @@
-# TinyASR Android 构建与验证记录（当前源码 v1.8.29，开发调试版）
+# TinyASR Android 构建与验证记录（当前源码 v1.8.30，开发调试版）
 
-> **当前节奏（2026-12-31 用户决定）**：暂不进行正式签名发布，只提供开发调试 APK（复用既有 Android Debug 证书、`android:debuggable=true`；不签发新证书）；**每个版本递增后生成并保留一份 `dist/TinyASR-Android-<version>-debug.apk` 与 `.sha256`，只用于测试**。正式签名待原发布密钥可用后再进行。实体真机已安装 1.7 且运行正常、可获取日志，仍不进行实体设备 adb 连接、推送或直接安装 APK；64 项真机验证暂缓。以下历史段落中的“延后至 v2.0 前”为当时记录。
+> **当前节奏（2026-12-31 用户决定）**：暂不进行正式签名发布，只提供开发调试 APK（复用既有 Android Debug 证书、`android:debuggable=true`；不签发新证书）；**每个版本递增后生成并保留一份 `dist/TinyASR-Android-<version>-debug.apk` 与 `.sha256`，只用于测试**。正式签名待原发布密钥可用后再进行。实体真机已安装 1.7 且运行正常、可获取日志，仍不进行实体设备 adb 连接、推送或直接安装 APK；71 项真机验证暂缓。以下历史段落中的“延后至 v2.0 前”为当时记录。
+
+## v1.8.30 文本工具与录音常亮设置（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`，不能覆盖安装正式版 1.7.0。相对 1.8.29，本版只改进原生文本对话框与录制设置并同步文案、测试与文档：识别算法、WASM、模型清单、Web 页面与 7 项权限未改，底部入口文案仍为“编辑 / 粘贴”。
+
+### 改动
+
+- **文本工具（查找 / 高亮 / 定位）**：`openTextDialog()` 将“编辑 / 粘贴”弹窗升级为“文本工具 / Text tools”，保留可滚动自定义视图、6–10 行自适应编辑区及复制全部 / 粘贴 / 关闭按钮，新增单行查找框、“上一个 / 下一个”、匹配信息、“保存为 TXT”与“分享文本”。新增纯 Java `TranscriptSearch`（44 行，SPDX 头）：`findMatches()` 将查询 `Pattern.quote` 为字面量、`CASE_INSENSITIVE | UNICODE_CASE`、`Matcher.find()` 非重叠匹配并返回平面 `[start,end,...]`；`nextIndex()` 支持从 -1 开始、循环与反向。`TextSearchController` 通过 `TextWatcher` 实时匹配：空查询显示“输入关键词查找”，无结果显示“未找到匹配”，命中显示“共 N 个匹配 / 共 1 个匹配”；全部匹配使用柔和 `BackgroundColorSpan`，当前匹配以 `accent/onAccent` 背景/前景强调并 `setSelection` + `bringPointIntoView` 滚动定位，“上一个 / 下一个”循环，IME 搜索动作触发下一个。导航不再调用 `editor.requestFocus()`，避免软键盘/窗口缩放压缩对话框并遮挡保存 / 分享按钮。
+- **保存与分享**：`saveTranscriptTxt()` 在 `ioExecutor` 后台线程通过 `writePublicBytes` 写入 `Download/TinyASR/tinyasr-transcript-yyyyMMdd-HHmmss.txt`（Android 10+ 使用 MediaStore；旧系统回退到应用专属外部 Downloads 目录），日志只记录文件名、字符数与字节数，不记录正文；`shareTranscriptText()` 以 `ACTION_SEND` + `text/plain` 调起系统分享面板，主题为本次文件名。空文本保存 / 分享在入口处拒绝并提示。
+- **录音时保持屏幕常亮**：`AppSettings` 新增 `keep_screen_on`（默认 `true`）与 `setKeepScreenOn()`“录制与后台设置”新增“录音时保持屏幕常亮：开 / 关”；`applyRecordingKeepScreenOn()` 在录音 active 或偏好切换时为窗口设置 / 清除 `FLAG_KEEP_SCREEN_ON`，停止录音时清除；不改变后台策略、通知权限或前台服务行为。
+- **文案、测试与工具**：`tools/ui_i18n_en.json` / `UiText.java` 由 683 调整为 **700** 条（新增 20、移除 3 条旧“编辑 / 粘贴”文案，含单数“共 1 个匹配”；`UiText.java` 757 行）；新增 `tools/java-tests/TranscriptSearchTest.java`（24 项），`tools/run-java-tests.ps1` 编译/运行该测试并纳入失败汇总；`tools/android_font_scale_check.py` 的 `EDIT_TITLES` 接受 `text tools` / `文本工具`（仍 2343 行，未新增对新控件的断言）；`tools/android_smoke.py` 等待标题同步（仍 1235 行）。
+- **构建版本与文档**：`build-apk.ps1` 默认 **1.8.30 / versionCode 54**；更新 `CHANGELOG.md` / `CHANGELOG_en.md`、README、`docs/DEVELOPMENT.md` §9、`DEVICE-VALIDATION.md`（新增 D-U5～D-U7，共 71 项）与 AGENTS / 本记录。`docs/screenshots/` 由 20 张增至 **24 张**：`21-text-tools-zh.png`、`22-text-tools-en.png`、`23-recording-settings-zh.png`、`24-recording-settings-en.png` 为新增，`04-menu-zh.png`、`14-menu-en-top.png`、`15-menu-en-bottom.png`、`20-menu-zh-bottom.png` 在最终 1.8.30 测试包上复采（共 8 张在最终包采集），其余 16 张沿用 1.8.29（1.8.30 未改变这些画面）。
+
+### 构建、自动化与发布校验
+
+| 项目 | 命令 / 说明 | 结果 |
+|---|---|---|
+| 源码统计 | 29 个 Java 类、12,048 行；`MainActivity.java` 5,445 行；`UiText.java` 757 行 | 与 CHANGELOG/README/AGENTS 一致 |
+| 构建 | `powershell -NoProfile -ExecutionPolicy Bypass -File build-apk.ps1 -Debuggable -KsPath <debug.keystore> -KsPass android -KeyAlias androiddebugkey` | exit 0；`dist/TinyASR-Android-1.8.30-debug.apk` **1,109,972 字节 / 1.06 MiB**，SHA-256 `b3a42ca4ffe11f62211197fe8d72d1919379806bf7088e22c91807173782c2ce`，54 条目；Android Debug 证书 SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f` |
+| 可复现构建 | 将工作树复制到独立临时目录（排除 `.git`/`build`/`dist` 等）后执行同一构建命令 | 输出 1,109,972 字节、SHA-256 `b3a42ca4…`，与仓库构建字节一致 |
+| APK 校验 | `python tools\check_apk.py --apk dist\TinyASR-Android-1.8.30-debug.apk --root . --version-name 1.8.30 --version-code 54 --cert-sha256 35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f` | `APK_CHECK_OK ... size=1109972 sha256=b3a42ca4… entries=54`（exit 0）。首次运行发现新写入的英文 CHANGELOG 含 2 处中文字符，修改 `CHANGELOG_en.md` 为纯英文表述并经构建同步包内文档后重建；最终包重新校验通过 |
+| 页面补丁契约 | `python tools\test_web_patch.py` | exit 0；`PATCH_TEST_OK page_sha256=63d4bdab015a1cba75110bee71ed25147a0a9cd24054e05e999572cf05c39e00 bytes=144096 en_page_sha256=942eb3f7dafe521ebb26fe9383061c9c88f78eec7c6644fca6b8930b3561cc5c en_bytes=143791`；native i18n 700 条覆盖 692 个独立中文文案 |
+| JVM 单测 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools\run-java-tests.ps1` | exit 0；`JAVA_TESTS_OK`；`TranscriptSearchTest: passed=24 failed=0`，合计 375 项；`MANIFEST_CHECK_OK`（41 条允许、41 条清单、1,297.97 MiB、revision `fd84d0d9d538`） |
+| SPDX / 发布 / 模型工具测试 | `python tools\release_artifacts.py --check-spdx`；`python tools\test_release_artifacts.py`；`python tools\test_fetch_ci_models.py` | `SPDX_OK files=78 license=GPL-3.0-or-later`；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`FETCH_MODELS_TESTS_OK passed=17 failed=0` |
+| Android Lint | `python tools\android_lint.py --root . --sdk D:\tools\android-sdk` | `LINT_OK errors=0 warnings=0 issues=0` |
+| 200% 字体检查 | `python tools\android_font_scale_check.py --apk dist\TinyASR-Android-1.8.30-debug.apk --serial emulator-5558 --sdk D:\tools\android-sdk --timeout 45 --isolate-offline` | 最终 APK 通过：`FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5558 font_scale=2.0 original=1.0 screen=1080x1920 density=420 main_buttons=4 menu_items=14 ... edit_dialog=checked ... ui_actions=80`；`cleanup readback: font_scale='1.0'`，`network state restored: airplane_mode_on=0 wifi_on=1 mobile_data=0`；日志显示无 TinyASR FATAL EXCEPTION |
+| 模拟器冒烟 | `python tools\android_smoke.py --apk dist\TinyASR-Android-1.8.30-debug.apk --serial emulator-5558 --sdk D:\tools\android-sdk` | exit 0；`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5558 ui_actions=91`；clean exit markers、无应用致命崩溃 |
+
+### 模拟器手动验证（Android 15 API 35，`aosp_atd`，`emulator-5558`）
+
+- 导入本机 TTS 英文 WAV（`Microsoft Zira Desktop.wav`、调色板模型 `en-ru-uk` 已缓存）得到 97 字符 / 3 句转写。打开“文本工具”：搜索 `test` 显示 `1 match`；搜索 `the` 显示 `2 matches`；点 `Next` 依次显示 `Match 1 of 2` → `Match 2 of 2` → `Match 1 of 2`，点 `Previous` 回到 `Match 2 of 2`；全部匹配高亮与当前匹配强调可见，IME 收起后对话框布局完整、保存/分享等按钮未被压缩。
+- 点 `Save as TXT`：文件 `/sdcard/Download/TinyASR/tinyasr-transcript-20270102-102104.txt`，大小 **97 字节**；拉取内容为 `Hello! This is a test of offline speech recognition. The quick brown fox jumps over the lazy dog.`；应用日志仅记录 `saved text tools TXT: ... (97 chars, 97 bytes)`，无正文。
+- 点 `Share text`：日志 `[ui] shared text tools text (97 chars)`；随后系统 `com.android.intentresolver` 被启动并冻结（系统分享选择器出现），焦点返回应用。未选择第三方接收方。
+- “录制与后台设置”中“Keep screen on while recording”可在 On / Off 间切换，`shared_prefs/settings.xml` 的 `keep_screen_on` 分别写入 `false` / `true` 并恢复 On。授予 `RECORD_AUDIO` 后开始录音，主窗口属性含 `KEEP_SCREEN_ON`；录音中打开设置切到 Off 并关闭对话框后标志移除，重开切回 On 后恢复；点 Stop 后主窗口不再含该标志，日志记录 `recordingActive=true/false` 与偏好变更。首次在录音尚未进入 active 时读取标志未命中，随后在 active 录音窗口复测通过。
+- 中文界面导入 `Microsoft Huihui Desktop.wav` 得到 38 字中文转写；打开“文本工具”可见编辑区、查找框、上一个/下一个、保存为 TXT、分享文本、复制全部/粘贴/关闭，截图 `21-text-tools-zh.png` 为查找框空的提示态。`adb shell input text 语音` 在 Android 15 报 `NullPointerException`（ADB 输入法不支持 CJK），因此中文查询词的界面输入未完成；中文查询匹配由 `TranscriptSearchTest` 覆盖。
+- 早期手动交互、4 张菜单图与 2 张文本工具图在英文 CHANGELOG 修正前的同代码 1.8.30 构建（SHA-256 `1bac7388…`）上完成；最终包 `b3a42ca4…` 补拍了 `23-recording-settings-zh.png` / `24-recording-settings-en.png` 两张“录制与后台设置”截图（全新 AVD、安装最终 APK，经菜单分别以 English 与简体中文打开同一对话框抓取，显示默认常亮“On / 开”，1080×1920），并已重新通过 APK 校验、91 步冒烟与 200% 字体检查；除包内 `CHANGELOG_en.md` 两处表述外与预最终构建相同。
+
+### 未验证 / 限制
+
+- 空文本保存/分享仅代码审查，未通过界面构造空编辑区单独触发；TXT 写入的 Android 8–9 应用专属目录回退、MediaStore 异常路径未实测。
+- 分享仅验证系统选择器启动，未验证消息/邮件/网盘等第三方接收方收到文本；日志已确认传入 97 字符。
+- 常亮仅通过 `dumpsys window` 与 `settings.xml` 验证标志和偏好写入/恢复，未做进程重启持久化、实际息屏计时、真实锁屏/后台或厂商省电策略；ATD 无真实音频输入。
+- 200% 字体检查脚本只把文本工具标题加入等待/识别期望，未自动断言搜索框、匹配信息、保存/分享等新控件的重叠与 ≥48dp；本轮也未在 200% 字体下手动走查新控件。
+- 未运行完整 `tools/ci.ps1`（未重跑 Chrome E2E、Semgrep SAST、源码包/发布清单生成；页面、WASM、模型与权限未改）；未重跑 `--avd` 模拟器自启停、独立冷启动与 1.8.13 运行时检查。
+- 真机清单按 `DEVICE-VALIDATION.md` §1–§5 表格实际条目核对为 **71 项**（含新增 D-U5 查找/高亮/定位、D-U6 TXT 导出/分享、D-U7 录音常亮；旧文档误记为 64 项，本次修正当前计数），全部未在实体设备执行；真实 TalkBack、小屏/分屏、真实 IME 与第三方应用交互仍待真机验证。最近正式签名发布仍为 1.7.0（23）。
 
 ## v1.8.29 菜单列表风格优化：圆角分组卡片、双行条目与图标（2027-01-02，非正式签名）
 

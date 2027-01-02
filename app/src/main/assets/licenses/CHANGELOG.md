@@ -1,6 +1,23 @@
 # 版本更新日志 / 版本更新信息
 
-当前版本：**1.8.29**（versionCode 53）
+当前版本：**1.8.30**（versionCode 54）
+
+## 1.8.30 — 2027-01-02｜文本工具升级（查找 / 保存 TXT / 分享）与录音屏幕常亮设置（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。与 1.8.29 相比，本版将原生“编辑 / 粘贴”弹窗升级为“文本工具”：新增不区分大小写的实时查找、匹配计数与“上一个 / 下一个”定位（选中并滚动到匹配文本），并可将当前编辑区文本保存为 UTF-8 TXT 到“下载/TinyASR/”或经系统分享面板分享纯文本；在“录制与后台设置”新增“录音时保持屏幕常亮”本地开关（默认开），录音期间窗口 `FLAG_KEEP_SCREEN_ON` 遵循该偏好。菜单、页面、WASM、模型清单与 7 项权限未改。Java 现为 29 个类 / 12,048 行（`MainActivity.java` 5,445 行；新增纯 Java `TranscriptSearch.java`）；`UiText` 与 `tools/ui_i18n_en.json` 700 条（原 683，新增 20 条、移除 3 条旧“编辑/粘贴”文案）；JVM 375 项（新增 `TranscriptSearchTest` 24 项）；`tools/android_font_scale_check.py` 2343 行、`tools/android_smoke.py` 1235 行；页面仍为 144,096/143,791 字节。未生成 1.8.30 源码包/发布清单，正式发布物仍为 1.7.0。
+
+**文本工具**
+- 底部按钮“编辑 / 粘贴”不变，弹窗标题改为“文本工具 / Text tools”；保留“复制全部 / 粘贴 / 关闭”三个标准按钮和可滚动自定义视图。编辑区改为 6–10 行自适应，新增单行搜索框、匹配计数、上一个 / 下一个按钮以及“保存为 TXT / 分享文本”按钮；搜索框使用 `IME_ACTION_SEARCH`，回车触发下一个匹配。
+- 查找逻辑抽取为纯 Java `TranscriptSearch`：查询按字面量匹配（`Pattern.quote`，不解析正则元字符），`CASE_INSENSITIVE | UNICODE_CASE` 不区分大小写，返回不重叠 UTF-16 `[start,end]` 对；`nextIndex` 支持首尾循环与反向。界面在搜索词或编辑区文本变化时实时重算并显示“共 N 个匹配 / 未找到匹配”，点击“上一个 / 下一个”后高亮全部匹配并强调当前匹配、设置选区并滚动到匹配位置（`setSelection` + `bringPointIntoView`），同时显示“第 x / y 个匹配”；查找时不抢走搜索框焦点，避免软键盘/窗口缩放遮挡保存与分享按钮。查找仅在本机编辑区缓冲中执行，不写日志正文。
+- “保存为 TXT”在后台线程把当前编辑文本按 UTF-8 写入 `Download/TinyASR/tinyasr-transcript-yyyyMMdd-HHmmss.txt`（Android 10+ 走 MediaStore；失败回退应用专属外部 Downloads 目录并提示实际路径）；空文本拒绝保存；日志只记录文件名、字符数与字节数，不记录转写内容。“分享文本”通过 `ACTION_SEND`（`text/plain`，主题为文件名）打开系统分享面板，失败给出提示并记录错误；该操作分享的是编辑区当前内容（含用户的修改/粘贴结果），与页面上方原始结果相互独立。
+- 新增原生文案 20 条：文本工具标题、搜索提示、匹配计数两种格式、上一个/下一个、保存/分享/空文本提示、TXT 导出标签、屏幕常亮设置与功能清单两条说明；移除旧标题、旧编辑提示与旧功能清单条目。`UiText`/`tools/ui_i18n_en.json` 由 683 调整为 **700** 条，`UiText.java` 重新生成 757 行；英文无 CJK、占位符保持一致。
+
+**录音时保持屏幕常亮**
+- `AppSettings` 新增 `keep_screen_on` 本地布尔偏好（默认 `true`）；`MainActivity` 新增 `applyRecordingKeepScreenOn()`，在 `setRecordingActive(...)` 与用户在“录制与后台设置”切换开关时根据 `recordingActive && keepScreenOn` 设置或清除窗口 `FLAG_KEEP_SCREEN_ON`；停止录音、页面销毁等既有清除路径保持不变。
+- “录制与后台设置”列表新增“录音时保持屏幕常亮：开 / 关”条目（位于后台策略与通知权限之间），点按立即切换、持久化并重新打开列表显示新状态；后台录音说明与功能清单同步补充该行为。关闭只影响屏幕常亮，不改变录音、后台策略或省电/通知行为；不联网、不新增权限、不收集额外数据。
+
+**测试与验证**
+- 更新 `tools/run-java-tests.ps1` 编译并运行 `TranscriptSearchTest`（24 项：中英文大小写、正则元字符字面量、不重叠、空/null 查询、循环索引），JVM 合计 **375** 项；更新 `tools/android_font_scale_check.py` 与 `tools/android_smoke.py` 的编辑弹窗标题期望为“文本工具 / Text tools”。页面资源/WASM/模型/7 项权限未改，因此无需重建页面或模型清单；最终调试包与实际模拟器验证记录见 README 与 `TEST-REPORT.md`。
 
 ## 1.8.29 — 2027-01-02｜菜单列表风格优化：圆角分组卡片、双行条目与图标（非正式签名测试版）
 

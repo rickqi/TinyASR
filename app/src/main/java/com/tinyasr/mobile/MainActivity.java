@@ -42,11 +42,14 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextWatcher;
 import android.text.method.ScrollingMovementMethod;
+import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
@@ -58,6 +61,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
@@ -1113,13 +1117,13 @@ public class MainActivity extends Activity {
 
     private void openTextDialog() {
         fetchTranscript(initial -> {
-            DiagLog.i("ui", "edit dialog opened; initialChars=" + (initial == null ? 0 : initial.length()));
+            DiagLog.i("ui", "text tools opened; initialChars=" + (initial == null ? 0 : initial.length()));
             final EditText et = new EditText(this);
             et.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-            et.setMinLines(8);
-            et.setMaxLines(14);
+            et.setMinLines(6);
+            et.setMaxLines(10);
             et.setGravity(Gravity.TOP | Gravity.START);
             et.setHorizontallyScrolling(false);
             et.setVerticalScrollBarEnabled(true);
@@ -1127,16 +1131,78 @@ public class MainActivity extends Activity {
             setTextSizeToken(et, R.dimen.type_input);
             et.setText(initial == null ? "" : initial);
             et.setSelection(et.getText().length());
-            et.setHint(t("这里显示当前转写结果；可以编辑，也可以长按或点“粘贴”加入剪贴板文字…"));
+            et.setHint(t("编辑、查找、粘贴、保存或分享当前文本…"));
 
             int pad = dimenPx(R.dimen.space_20);
-            FrameLayout box = new FrameLayout(this);
-            box.setPadding(pad, dimenPx(R.dimen.space_8), pad, 0);
-            box.addView(et, new FrameLayout.LayoutParams(
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(pad, dimenPx(R.dimen.space_8), pad, dimenPx(R.dimen.space_4));
+            box.addView(et, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            final EditText search = new EditText(this);
+            search.setSingleLine(true);
+            search.setInputType(InputType.TYPE_CLASS_TEXT);
+            search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            search.setHint(t("输入关键词查找（不区分大小写）"));
+            search.setTextColor(getColor(R.color.text));
+            search.setHintTextColor(getColor(R.color.muted));
+            setTextSizeToken(search, R.dimen.type_input);
+            search.setPadding(0, dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_4));
+            box.addView(search, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            final TextView matchInfo = new TextView(this);
+            matchInfo.setTextColor(getColor(R.color.muted));
+            matchInfo.setGravity(Gravity.CENTER);
+            matchInfo.setPadding(dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_4), 0);
+            setTextSizeToken(matchInfo, R.dimen.type_caption);
+            final Button prev = dialogButton(t("上一个"));
+            final Button next = dialogButton(t("下一个"));
+            prev.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            next.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            LinearLayout nav = new LinearLayout(this);
+            nav.setOrientation(LinearLayout.HORIZONTAL);
+            nav.setGravity(Gravity.CENTER_VERTICAL);
+            nav.setPadding(0, dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_2));
+            nav.addView(prev, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nav.addView(matchInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+            nav.addView(next, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            box.addView(nav, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            final Button saveTxt = dialogButton(t("保存为 TXT"));
+            final Button shareText = dialogButton(t("分享文本"));
+            saveTxt.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            shareText.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            box.addView(buttonRow(new Button[]{saveTxt, shareText}));
+
+            final TextSearchController finder = new TextSearchController(et, search, matchInfo);
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) { finder.refresh(); }
+            });
+            et.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) { finder.refresh(); }
+            });
+            search.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO) {
+                    finder.step(true);
+                    return true;
+                }
+                return false;
+            });
+            prev.setOnClickListener(v -> finder.step(false));
+            next.setOnClickListener(v -> finder.step(true));
+            saveTxt.setOnClickListener(v -> saveTranscriptTxt(et.getText().toString()));
+            shareText.setOnClickListener(v -> shareTranscriptText(et.getText().toString()));
+            finder.refresh();
+
             final AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle(t("编辑 / 粘贴文本"))
+                    .setTitle(t("文本工具"))
                     .setView(box)
                     .setPositiveButton(t("复制全部"), null)
                     .setNeutralButton(t("粘贴"), null)
@@ -1172,6 +1238,124 @@ public class MainActivity extends Activity {
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
         });
+    }
+
+    /** v1.8.30: live find controller for the text tools editor (literal, case-insensitive). */
+    private final class TextSearchController {
+        private final EditText editor;
+        private final EditText query;
+        private final TextView info;
+        private int[] matches = new int[0];
+        private int index = -1;
+
+        TextSearchController(EditText editor, EditText query, TextView info) {
+            this.editor = editor;
+            this.query = query;
+            this.info = info;
+        }
+
+        void refresh() {
+            String q = query.getText().toString();
+            matches = TranscriptSearch.findMatches(editor.getText(), q);
+            index = -1;
+            if (q.isEmpty()) {
+                info.setText(t("输入关键词查找"));
+            } else if (matches.length == 0) {
+                info.setText(t("未找到匹配"));
+            } else {
+                int total = matches.length / 2;
+                info.setText(total == 1
+                        ? t("共 1 个匹配")
+                        : String.format(Locale.US, t("共 %d 个匹配"), total));
+            }
+            applyHighlights();
+        }
+
+        void step(boolean forward) {
+            String q = query.getText().toString();
+            if (q.isEmpty()) {
+                info.setText(t("输入关键词查找"));
+                return;
+            }
+            if (matches.length == 0) {
+                info.setText(t("未找到匹配"));
+                return;
+            }
+            int total = matches.length / 2;
+            index = TranscriptSearch.nextIndex(total, index, forward);
+            int start = matches[index * 2];
+            int end = matches[index * 2 + 1];
+            applyHighlights();
+            editor.setSelection(start, end);
+            editor.bringPointIntoView(start);
+            info.setText(String.format(Locale.US, t("第 %d / %d 个匹配"), index + 1, total));
+        }
+
+        /** Highlight every match softly and the current match with the accent/on-accent tokens. */
+        private void applyHighlights() {
+            Editable text = editor.getText();
+            for (BackgroundColorSpan span : text.getSpans(0, text.length(), BackgroundColorSpan.class)) {
+                text.removeSpan(span);
+            }
+            for (ForegroundColorSpan span : text.getSpans(0, text.length(), ForegroundColorSpan.class)) {
+                text.removeSpan(span);
+            }
+            int accent = getColor(R.color.accent);
+            int soft = Color.argb(52, Color.red(accent), Color.green(accent), Color.blue(accent));
+            int onAccent = getColor(R.color.on_accent);
+            for (int i = 0; i < matches.length / 2; i++) {
+                int start = matches[i * 2];
+                int end = matches[i * 2 + 1];
+                if (start < 0 || end > text.length() || end <= start) continue;
+                if (i == index) {
+                    text.setSpan(new BackgroundColorSpan(accent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    text.setSpan(new ForegroundColorSpan(onAccent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    text.setSpan(new BackgroundColorSpan(soft), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+        }
+    }
+
+    /** v1.8.30: save the edited text tools buffer as UTF-8 TXT under Download/TinyASR. */
+    private void saveTranscriptTxt(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            toast(t("文本为空，无法保存"));
+            return;
+        }
+        String name = "tinyasr-transcript-"
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+        final byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        final String label = t("转写文本");
+        ioExecutor.execute(() -> {
+            final String msg = writePublicBytes(name, "text/plain", bytes, label);
+            DiagLog.i("ui", "saved text tools TXT: " + name + " (" + text.length()
+                    + " chars, " + bytes.length + " bytes)");
+            mainHandler.post(() -> {
+                if (!isFinishing() && !isDestroyed()) toast(msg);
+            });
+        });
+    }
+
+    /** v1.8.30: hand the edited text tools buffer to the system share sheet as plain text. */
+    private void shareTranscriptText(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            toast(t("文本为空，没有可分享的内容"));
+            return;
+        }
+        String name = "tinyasr-transcript-"
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, name);
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(i, t("分享转写文本")));
+            DiagLog.i("ui", "shared text tools text (" + text.length() + " chars)");
+        } catch (Throwable e) {
+            DiagLog.e("ui", "share text tools text failed", e);
+            toast(t("分享文本失败：") + e.getMessage());
+        }
     }
 
     // ------------------------------------------------------------------ model cache dialog
@@ -3923,7 +4107,7 @@ public class MainActivity extends Activity {
                 + t("• 保存后对下一次录音、语言切换后的重放以及文件转写/重新转写生效\n\n")
                 + t("【结果使用】\n")
                 + t("• 一键复制转写（含段落，Android 13+ 标记为敏感内容）\n")
-                + t("• 编辑/粘贴弹窗，可修改后再次复制\n")
+                + t("• 文本工具弹窗：查找定位、编辑/粘贴、复制、保存为 TXT 与分享文本\n")
                 + t("• 结果字数统计、点击文字回放录音位置\n\n")
                 + t("【录音文件】\n")
                 + t("• 录音可保存为 WAV（默认手动保存；“录音文件设置”可开启停止后自动保存）\n")
@@ -3936,6 +4120,7 @@ public class MainActivity extends Activity {
                 + t("• 保存的录音同时记录其时间轴与转写版本，可在“录音文件”中内置播放、逐句跳转、重新转写，并导出 / 分享字幕\n\n")
                 + t("【体验与隐私】\n")
                 + t("• 录音计时与输入电平、深色模式、48dp 触控按钮\n")
+                + t("• 录音时默认保持屏幕常亮，可在“录制与后台设置”关闭\n")
                 + t("• 音频焦点保护：来电/闹钟/其他应用打断时自动停止\n")
                 + t("• 耳机拔出自动停止录音\n")
                 + t("• 切后台策略可选：停止录音（默认）或前台服务继续录音\n")
@@ -3969,6 +4154,7 @@ public class MainActivity extends Activity {
                 + t("【停止录音（默认）】\n")
                 + t("• 切到后台/锁屏时立即停止采集并释放麦克风，界面提示“应用进入后台，已停止录音”。\n")
                 + t("• 已转写的文字保留；返回应用后点“开始录音”可继续追加，不会重复已有内容。\n")
+                + t("• 录音时默认保持屏幕常亮（可在“录制与后台设置”关闭）。\n")
                 + t("• 最省电、隐私风险最低；缺点是不能锁屏后继续录入。\n\n")
                 + t("【继续录音（前台服务）】\n")
                 + t("• 切到后台后仍继续录音与识别，状态栏显示常驻通知（可一键“停止录音”）。\n")
@@ -3989,9 +4175,11 @@ public class MainActivity extends Activity {
                 t("继续录音（前台服务 + 常驻通知，后台持续转写）")
         };
         int checked = AppSettings.BG_CONTINUE.equals(bgPolicy) ? 1 : 0;
+        final boolean keepScreenOn = AppSettings.keepScreenOn(this);
         final String[] items = {
                 (checked == 0 ? "✓ " : "   ") + labels[0],
                 (checked == 1 ? "✓ " : "   ") + labels[1],
+                t("录音时保持屏幕常亮：") + (keepScreenOn ? t("开") : t("关")),
                 t("通知权限：") + notificationPermissionStatusLabel() + t("（点按管理）"),
                 t("录音文件设置…")
         };
@@ -4009,6 +4197,14 @@ public class MainActivity extends Activity {
                         toast(t("已设置：") + labels[which]);
                         d.dismiss();
                     } else if (which == 2) {
+                        boolean now = !AppSettings.keepScreenOn(this);
+                        AppSettings.setKeepScreenOn(this, now);
+                        applyRecordingKeepScreenOn();
+                        DiagLog.i("ui", "keep screen on while recording = " + now);
+                        toast(t("录音时保持屏幕常亮：") + (now ? t("开") : t("关")));
+                        d.dismiss();
+                        showRecordingSettingsDialog();
+                    } else if (which == 3) {
                         d.dismiss();
                         manageNotificationPermission();
                     } else {
@@ -5020,8 +5216,7 @@ public class MainActivity extends Activity {
             if (!trusted("setRecordingActive")) return;
             runOnUiThread(() -> {
                 recordingActive = active;
-                if (active) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                applyRecordingKeepScreenOn();
                 DiagLog.i("ui", "recordingActive=" + active);
             });
         }
@@ -5040,6 +5235,18 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ lifecycle
+
+    /** v1.8.30: keep the display awake only while recording and when the user preference is on. */
+    private void applyRecordingKeepScreenOn() {
+        try {
+            if (recordingActive && AppSettings.keepScreenOn(this)) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** v1.8.2: keep FLAG_SECURE in sync with the local preference; off by default. */
     private void applySecureScreenFlag() {

@@ -347,14 +347,14 @@ v1.7.0 最终结果：`CI_OK version=1.7.0 (23) ... e2e=ok repro=identical relea
 
 ## 9. 操作截图说明
 
-`docs/screenshots/` 中的 **20 张 PNG** 均为 Android 15（API 35）`aosp_atd` 模拟器上以 `adb shell screencap -p` 直接抓取的 1080×1920 原始画面（`wm size 1080x1920`、`wm density 420`、`font_scale 1.0`、未做界面合成/拼接/裁剪）。除 `17-home-dark-en.png`、`18-diagnostics-dark-en.png` 通过应用内“外观主题 → 深色”切换外，其余均为浅色主题；模拟器系统夜间模式保持关闭，应用内主题切换不改系统设置。主界面、转写、弹层与诊断截图来自 1.8.29（versionCode 53）工作树构建；`04-menu-zh.png`、`14-menu-en-top.png`、`15-menu-en-bottom.png`、`20-menu-zh-bottom.png` 四张菜单图在最终 `dist/TinyASR-Android-1.8.29-debug.apk` 上复采。
+`docs/screenshots/` 中的 **24 张 PNG** 均为 Android 15（API 35）`aosp_atd` 模拟器上以 `adb shell screencap -p` 直接抓取的 1080×1920 原始画面（`wm size 1080x1920`、`wm density 420`、`font_scale 1.0`、未做界面合成/拼接/裁剪）。除 `17-home-dark-en.png`、`18-diagnostics-dark-en.png` 通过应用内“外观主题 → 深色”切换外，其余均为浅色主题；模拟器系统夜间模式保持关闭，应用内主题切换不改系统设置。`04-menu-zh.png`、`14-menu-en-top.png`、`15-menu-en-bottom.png`、`20-menu-zh-bottom.png` 与 `21-text-tools-zh.png`、`22-text-tools-en.png`、`23-recording-settings-zh.png`、`24-recording-settings-en.png` 八张图在独立 `aosp_atd` AVD 上对最终 `dist/TinyASR-Android-1.8.30-debug.apk` 复采；其余 16 张沿用 1.8.29（versionCode 53）界面（1.8.30 只扩展文本工具弹窗与“录制与后台设置”列表，未改变这些画面中的主界面、菜单项数、对话框或配色）。
 
 | 文件 | 内容与生成方式 |
 |---|---|
 | `01-home.png` | 中文界面、浅色主题、基础组件准备就绪（“准备就绪。”）：品牌头、顶部语言胶囊、状态芯片、径向录音卡、全宽“开始录音”主按钮、“选择音频/视频… / 更多”与底部三按钮操作坞 |
 | `02-transcription.png` | 中文界面通过应用既有 `ACTION_SEND` 导入路径接收 `Microsoft Huihui Desktop.wav`（本机 SAPI 合成，9.87 秒、16 kHz 单声道）；自动检测中文（96%），下载并校验 `zh.tzf.gz`（37,248,428 字节）后完成转写：**38 字 / 2 句 / 时间轴 00:00–00:09**；页面向上滚动，露出语种芯片、原生媒体播放条、结果标题与“片段 1”两句话 |
 | `03-download-active.png` | 中文界面菜单 → 下载与缓存：导入上述中文 WAV 触发真实 `zh.tzf.gz` 下载后，在下载过程中抓取“**59% 21.3/35.5 MiB · cas-bridge.xethub.hf.co**”与“暂停 / 取消”按钮；随后下载完成并用于 02 |
-| `04-menu-zh.png` | 最终 `dist/` 1.8.29 调试包，中文界面点击顶部“菜单”：圆角分组卡片、图标、双行标题/副标题与右侧箭头；标题“菜单 · 1.8.29 (53)”，可见“功能与数据”“工具与隐私”两组及顶部条目 |
+| `04-menu-zh.png` | 最终 `dist/` 1.8.30 调试包，中文界面点击顶部“菜单”：圆角分组卡片、图标、双行标题/副标题与右侧箭头；标题“菜单 · 1.8.30 (54)”，可见“功能与数据”“工具与隐私”两组及顶部条目 |
 | `05-onboarding.png` | 中文界面、保留已缓存基础组件，将偏好 `onboarded` 置为 `false` 后重启，首次引导第 **1/3** 步（底部面板：准备模型、网络与存储提示、下载管理入口；按钮“跳过 / 下一步”） |
 | `06-failure.png` | 中文界面、将 `files/models` 临时移出缓存目录并关闭 Wi‑Fi/移动数据后启动；先跳过覆盖其上的首启引导，露出“**首次准备未完成**”底部面板：离线错误详情、“网络设置 / 离线说明 / 重试”；恢复网络与缓存后点“重试”完成基础组件准备 |
 | `07-home-en.png` | 系统 `en-US`、界面语言 English、浅色主题、基础组件就绪（“Ready.”）的主界面 |
@@ -364,17 +364,23 @@ v1.7.0 最终结果：`CI_OK version=1.7.0 (23) ... e2e=ok repro=identical relea
 | `11-failure-en.png` | English 界面、临时移出基础组件缓存并断网启动，跳过覆盖其上的首启引导后抓取“**First-time setup incomplete**”底部面板：离线错误详情与 NETWORK / OFFLINE / RETRY |
 | `12-diagnostics-zh.png` | 中文界面菜单 → 诊断日志：全屏控制台（保留 AlertDialog 标题与按钮节点），包含搜索框、“全部 / 错误 / 警告 / 信息”筛选 chips、总条数、翻页与刷新、圆角日志面板（INFO/WARN/ERROR/DEBUG 分级着色）和“复制本页 / 下载诊断 / 分享诊断 / 清空 / 关于 / 关闭”九个操作按钮 |
 | `13-diagnostics-en.png` | English 界面菜单 → Diagnostic log：同一全屏控制台布局，搜索提示、All / Errors / Warnings / Info chips、Total 条数、分页与 Copy page / Download / Share / Clear / About / Close |
-| `14-menu-en-top.png` | 最终 `dist/` 1.8.29 调试包，English 界面菜单顶部：标题“Menu · 1.8.29 (53)”，可见 Features & data、Tools & privacy 两组与顶部条目 |
+| `14-menu-en-top.png` | 最终 `dist/` 1.8.30 调试包，English 界面菜单顶部：标题“Menu · 1.8.30 (54)”，可见 Features & data、Tools & privacy 两组与顶部条目 |
 | `15-menu-en-bottom.png` | 同一最终包，English 菜单滚动到底部：Tools & privacy 后半与 Interface & tips（Language / Appearance / Split-screen & foldable tips） |
 | `16-appearance-en.png` | English 界面菜单 → Appearance：单选框“Follow system / Light / Dark”，默认选中 Follow system，底部 CANCEL |
 | `17-home-dark-en.png` | English 界面，菜单 → Appearance → 选择 Dark → 确认 SWITCH，Activity 重建完成后抓取深色主界面：深蓝表面、蓝色强调色与底部操作坞；截图后切回浅色主题 |
 | `18-diagnostics-dark-en.png` | 深色主题下打开 Diagnostic log 抓取：深色控制台背景、圆角日志面板、等级配色、筛选 chips 与全部操作按钮；截图后关闭并切回浅色主题 |
 | `19-more-zh.png` | 中文浅色主界面点击录音卡内“更多”：展开“清空转写”行（空转写时禁用显示）；再点“更多”收起 |
-| `20-menu-zh-bottom.png` | 最终 `dist/` 1.8.29 调试包，中文菜单滚动到底部：隐私与安全、页面转写历史、诊断日志、识别上下文、开源许可与声明、隐私政策，以及“界面与提示”组的界面语言 / 外观主题 / 分屏与折叠屏使用提示 |
+| `20-menu-zh-bottom.png` | 最终 `dist/` 1.8.30 调试包，中文菜单滚动到底部：隐私与安全、页面转写历史、诊断日志、识别上下文、开源许可与声明、隐私政策，以及“界面与提示”组的界面语言 / 外观主题 / 分屏与折叠屏使用提示 |
+| `21-text-tools-zh.png` | 最终 1.8.30 调试包，中文界面导入 `Microsoft Huihui Desktop.wav` 完成真实转写（38 字 / 2 句）后点击底部“编辑 / 粘贴”（按钮文案未变）打开“文本工具”：编辑区显示中文转写，下方为查找输入框、上一个 / 下一个与提示“输入关键词查找”、保存为 TXT / 分享文本，以及复制全部 / 粘贴 / 关闭；搜索框保持提示态（`adb shell input text` 不支持输入 CJK，中文查询输入未在该截图流程中单独完成） |
+| `22-text-tools-en.png` | 同一最终 1.8.30 调试包，English 界面导入 `Microsoft Zira Desktop.wav` 完成真实转写（97 字 / 3 句）后在 Text tools 搜索 `the`：输入框显示 `the`，信息行显示 `Match 1 of 2`，两处 `the` 分别以强调色和柔和色高亮，按钮为 Previous / Next / Save as TXT / Share text 与 PASTE / CLOSE / COPY ALL；抓取前已隐藏输入法并保持 1080×1920 完整对话框 |
+| `23-recording-settings-zh.png` | 最终 1.8.30 调试包，中文界面经“菜单 → 录制与后台设置”打开：标题“录制与后台设置”；列表依次显示“停止录音 / 继续录音”后台策略（默认停止）、**“录音时保持屏幕常亮：开”**（位于策略与通知权限之间）、“通知权限：未允许（点按管理）”与“录音文件设置…”，底部“关闭”；使用默认常亮偏好抓取 |
+| `24-recording-settings-en.png` | 同一最终 1.8.30 调试包，在默认 English 界面经“Menu → Recording & background settings”打开：标题“Recording & background settings”；列表显示 Stop / Continue 后台策略、**“Keep screen on while recording: On”**、通知权限“Not allowed”与 Recording file settings…，底部 CLOSE；随后才通过菜单切换为简体中文采集 23 |
 
 补充说明：
 
+- 1.8.30 的 8 张新图在全新私有 `aosp_atd` AVD 上对最终 `dist/TinyASR-Android-1.8.30-debug.apk` 复采：该 AVD 首次启动前采用原测试 AVD 的 320×640 物理显示配置，启动后执行 `wm size 1080x1920`、`wm density 420`，并设置 `font_scale=1.0`、`debug.hwui.drawing_enabled=1`，得到与原截图一致的无状态栏 1080×1920 画面。语言切换经应用内菜单完成（English↔简体中文），示例音频经应用 `ACTION_SEND` 导入，中文与英文语言包均真实下载并校验。`23/24` 在同一最终包上分别以简体中文与 English 打开“录制与后台设置”对话框抓取，显示默认常亮“开 / On”。
+- `21-text-tools-zh.png` 的中文查询输入受 ADB 工具限制：Android 15 的 `adb shell input text` 拒绝 CJK 字符（`NullPointerException`），所以该图搜索框保持“输入关键词查找”提示态；中文界面文案、中文转写、保存/分享按钮与 97 字符英文查询（`22-text-tools-en.png` 的 `the` 命中 2 处）均已实测，查找计数、高亮与循环定位由 `TranscriptSearchTest` 24 项与英文界面实测覆盖，中文查询词的界面输入未单独完成。
 - 示例音频全部是本机 TTS 合成的公开测试 WAV，不含个人数据或真实录音。本机 ATD 上没有可用的系统文件选择器（点击页面“选择音频/视频…”会进入不兼容的 PhotoPicker 并被系统移除任务），因此截图用的音频通过应用**既有的 `ACTION_SEND` 共享导入路径**送入：先 `adb push` 到 `/data/local/tmp/`，再 `run-as` 复制到应用的 `files/`，然后执行 `am start -a android.intent.action.SEND -t audio/wav -d file:///data/user/0/com.tinyasr.mobile/files/<name> -n com.tinyasr.mobile/.MainActivity`；未修改应用导入逻辑或页面。模型下载与转写均由真实应用流程完成（日志见应用私有 `files/logs/tinyasr.log`）。
 - `aosp_atd` 镜像默认关闭 HWUI 绘制，直接 `screencap` 可能得到全黑 PNG；在 root 模拟器上执行 `adb shell setprop debug.hwui.drawing_enabled 1`，再重启应用即可正常截图。本机截图命令为 `adb -s <serial> shell screencap -p /sdcard/shot.png` 后 `adb pull /sdcard/shot.png <本地路径>`；Windows PowerShell 下不要用 `adb exec-out screencap -p > file.png`，二进制重定向会损坏 PNG。字体缩放先设为 `1.0`（`settings put system font_scale 1.0`），浅色主题用 `cmd uimode night no`；语言通过应用内 Language 对话框或 `shared_prefs/settings.xml` 的 `ui_language` 设置（`zh`/`en`）。
 - 该 ATD 镜像不含系统状态栏/通知栏，故截图不展示通知栏下载进度；通知栏行为（通知 ID 43、`tinyasr_downloads` 渠道、ONGOING/FOREGROUND_SERVICE 标志、暂停/继续动作与自动清除）由 `dumpsys notification`、`dumpsys activity services` 与日志在 `TEST-REPORT.md` 中记录。`03-download-active.png` 展示的是应用内下载管理器中的真实下载中状态。
-- 截图更新流程：启动 AVD（`wm size 1080x1920`、`wm density 420`）并安装当前 APK → 按上表流程设置语言/主题、导入示例或制造失败状态 → `adb shell screencap -p /sdcard/shot.png` + `adb pull` → 检查画面无剪贴板/通知/个人数据 → 以新图覆盖 `docs/screenshots/` 对应文件（废弃旧图一并删除）→ 同步更新本节与 README 截屏章节。若未来版本改动界面，请重新截取对应图片并保持 README 描述与实际画面一致；当前截图对应的菜单版本号为 1.8.29 (53)，界面大改动时至少重拍所有受影响的页面。
+- 截图更新流程：启动 AVD（`wm size 1080x1920`、`wm density 420`）并安装当前 APK → 按上表流程设置语言/主题、导入示例或制造失败状态 → `adb shell screencap -p /sdcard/shot.png` + `adb pull` → 检查画面无剪贴板/通知/个人数据 → 以新图覆盖 `docs/screenshots/` 对应文件（废弃旧图一并删除）→ 同步更新本节与 README 截屏章节。若未来版本改动界面，请重新截取对应图片并保持 README 描述与实际画面一致；当前截图对应的菜单版本号为 1.8.30 (54)；版本递增时至少复采 4 张菜单图并核对标题版本，界面大改动时至少重拍所有受影响的页面。

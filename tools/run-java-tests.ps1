@@ -38,6 +38,7 @@ $files = @(
     (Join-Path $src 'ResumePlanner.java'),
     (Join-Path $src 'QuotaPlanner.java'),
     (Join-Path $src 'RecordingNaming.java'),
+    (Join-Path $src 'TranscriptSearch.java'),
     (Join-Path $src 'SubtitleFormatter.java'),
     (Join-Path $src 'UiText.java'),
     (Join-Path $src 'DiagnosticPack.java'),
@@ -66,6 +67,7 @@ $files = @(
     (Join-Path $testSrc 'ResumePlannerTest.java'),
     (Join-Path $testSrc 'QuotaPlannerTest.java'),
     (Join-Path $testSrc 'RecordingNamingTest.java'),
+    (Join-Path $testSrc 'TranscriptSearchTest.java'),
     (Join-Path $testSrc 'SubtitleTest.java'),
     (Join-Path $testSrc 'DiagnosticPackTest.java'),
     (Join-Path $testSrc 'DiagLogTest.java'),
@@ -88,6 +90,8 @@ $plannerExit = $LASTEXITCODE
 $quotaExit = $LASTEXITCODE
 & java -cp $out RecordingNamingTest
 $recordingExit = $LASTEXITCODE
+& java -cp $out TranscriptSearchTest
+$searchExit = $LASTEXITCODE
 & java -cp $out SubtitleTest
 $subtitleExit = $LASTEXITCODE
 & java -cp $out DiagnosticPackTest
@@ -102,7 +106,7 @@ $uiTextExit = $LASTEXITCODE
 $offlineImportExit = $LASTEXITCODE
 & java -cp $out WebViewCapabilityPolicyTest
 $webViewCapabilityExit = $LASTEXITCODE
-$unitExit = if ($resamplerExit -eq 0 -and $downloadProgressExit -eq 0 -and $plannerExit -eq 0 -and $quotaExit -eq 0 -and $recordingExit -eq 0 -and $subtitleExit -eq 0 -and $diagnosticPackExit -eq 0 -and $diagLogExit -eq 0 -and $logFilterExit -eq 0 -and $uiTextExit -eq 0 -and $offlineImportExit -eq 0 -and $webViewCapabilityExit -eq 0) { 0 } else { 1 }
+$unitExit = if ($resamplerExit -eq 0 -and $downloadProgressExit -eq 0 -and $plannerExit -eq 0 -and $quotaExit -eq 0 -and $recordingExit -eq 0 -and $searchExit -eq 0 -and $subtitleExit -eq 0 -and $diagnosticPackExit -eq 0 -and $diagLogExit -eq 0 -and $logFilterExit -eq 0 -and $uiTextExit -eq 0 -and $offlineImportExit -eq 0 -and $webViewCapabilityExit -eq 0) { 0 } else { 1 }
 
 Write-Host '[3/3] model manifest consistency (python)...'
 & $py (Join-Path $root 'tools/check_manifest.py')
@@ -113,5 +117,5 @@ if ($unitExit -eq 0 -and $manifestExit -eq 0) {
     Write-Host 'JAVA_TESTS_OK'
     exit 0
 }
-Write-Host ("JAVA_TESTS_FAILED (resampler={0}, downloadProgress={1}, planner={2}, quota={3}, recording={4}, subtitle={5}, diagnosticPack={6}, diagLog={7}, logFilter={8}, uiText={9}, offlineImport={10}, webViewCapability={11}, manifest={12})" -f $resamplerExit, $downloadProgressExit, $plannerExit, $quotaExit, $recordingExit, $subtitleExit, $diagnosticPackExit, $diagLogExit, $logFilterExit, $uiTextExit, $offlineImportExit, $webViewCapabilityExit, $manifestExit)
+Write-Host ("JAVA_TESTS_FAILED (resampler={0}, downloadProgress={1}, planner={2}, quota={3}, recording={4}, search={5}, subtitle={6}, diagnosticPack={7}, diagLog={8}, logFilter={9}, uiText={10}, offlineImport={11}, webViewCapability={12}, manifest={13})" -f $resamplerExit, $downloadProgressExit, $plannerExit, $quotaExit, $recordingExit, $searchExit, $subtitleExit, $diagnosticPackExit, $diagLogExit, $logFilterExit, $uiTextExit, $offlineImportExit, $webViewCapabilityExit, $manifestExit)
 exit 1

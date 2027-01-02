@@ -70,8 +70,6 @@ final class UiText {
         m.put("诊断日志", "Diagnostic log");
         m.put("已复制", "Copied ");
         m.put(" 字符）", " characters)");
-        m.put("这里显示当前转写结果；可以编辑，也可以长按或点“粘贴”加入剪贴板文字…", "The current transcript appears here; edit it or long-press / tap “Paste” to insert clipboard text…");
-        m.put("编辑 / 粘贴文本", "Edit / paste text");
         m.put("复制全部", "Copy all");
         m.put("粘贴", "Paste");
         m.put("关闭", "Close");
@@ -343,7 +341,6 @@ final class UiText {
         m.put("• 保存后对下一次录音、语言切换后的重放以及文件转写/重新转写生效\n\n", "• Applies after saving to the next recording, replays after a language switch, and file transcription/retranscription\n\n");
         m.put("【结果使用】\n", "[Working with results]\n");
         m.put("• 一键复制转写（含段落，Android 13+ 标记为敏感内容）\n", "• One-tap copy of the transcript (with paragraphs; marked sensitive on Android 13+)\n");
-        m.put("• 编辑/粘贴弹窗，可修改后再次复制\n", "• Edit/paste dialog lets you modify the text and copy it again\n");
         m.put("• 结果字数统计、点击文字回放录音位置\n\n", "• Character count, and tap text to play the audio from that point\n\n");
         m.put("【录音文件】\n", "[Recordings]\n");
         m.put("• 录音可保存为 WAV（默认手动保存；“录音文件设置”可开启停止后自动保存）\n", "• Recordings can be saved as WAV (manual by default; “Recording file settings” can enable auto-save after stopping)\n");
@@ -702,6 +699,26 @@ final class UiText {
         m.put("跟随系统 / 简体中文 / English", "Follow system / Simplified Chinese / English");
         m.put("跟随系统 / 浅色 / 深色", "Follow system / Light / Dark");
         m.put("分屏、小窗与大字体使用说明", "Tips for split screen, small windows and large text");
+        m.put("编辑、查找、粘贴、保存或分享当前文本…", "Edit, find, paste, save or share the current text…");
+        m.put("输入关键词查找（不区分大小写）", "Enter keywords to find (case-insensitive)");
+        m.put("文本工具", "Text tools");
+        m.put("输入关键词查找", "Enter keywords to find");
+        m.put("未找到匹配", "No matches found");
+        m.put("共 %d 个匹配", "%d matches");
+        m.put("第 %d / %d 个匹配", "Match %d of %d");
+        m.put("上一个", "Previous");
+        m.put("下一个", "Next");
+        m.put("保存为 TXT", "Save as TXT");
+        m.put("分享文本", "Share text");
+        m.put("文本为空，无法保存", "Text is empty; nothing to save");
+        m.put("文本为空，没有可分享的内容", "Text is empty; nothing to share");
+        m.put("分享文本失败：", "Failed to share text: ");
+        m.put("转写文本", "Transcript");
+        m.put("录音时保持屏幕常亮：", "Keep screen on while recording: ");
+        m.put("• 文本工具弹窗：查找定位、编辑/粘贴、复制、保存为 TXT 与分享文本\n", "• Text tools dialog: find and jump to matches, edit/paste, copy, save as TXT and share text\n");
+        m.put("• 录音时默认保持屏幕常亮，可在“录制与后台设置”关闭\n", "• The screen stays on while recording by default; turn it off under “Recording & background settings”\n");
+        m.put("• 录音时默认保持屏幕常亮（可在“录制与后台设置”关闭）。\n", "• The screen stays on while recording by default (turn it off under “Recording & background settings”).\n");
+        m.put("共 1 个匹配", "1 match");
         EN = Collections.unmodifiableMap(m);
     }
 

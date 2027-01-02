@@ -24,6 +24,7 @@ final class AppSettings {
     static final String KEY_PAGE_HISTORY = "page_history";
     static final String KEY_THEME = "theme_mode";
     static final String KEY_ADAPTIVE_GUIDE_SEEN = "adaptive_guide_seen";
+    static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
     static final String KEY_CTX_TITLE = "ctx_title";
     static final String KEY_CTX_DESCRIPTION = "ctx_description";
     static final String KEY_CTX_CAPTION = "ctx_caption";
@@ -112,6 +113,18 @@ final class AppSettings {
 
     static void setPageHistoryEnabled(Context c, boolean value) {
         prefs(c).edit().putBoolean(KEY_PAGE_HISTORY, value).apply();
+    }
+
+    /**
+     * v1.8.30: keep the display on while a live recording is active. Default on so a long dictation
+     * is not interrupted by the screen timeout; users can disable it in recording settings.
+     */
+    static boolean keepScreenOn(Context c) {
+        return prefs(c).getBoolean(KEY_KEEP_SCREEN_ON, true);
+    }
+
+    static void setKeepScreenOn(Context c, boolean value) {
+        prefs(c).edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply();
     }
 
     // ------------------------------------------------------------------ v1.8.26 appearance theme

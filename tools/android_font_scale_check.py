@@ -156,7 +156,7 @@ PAGE_HISTORY_CONFIRM_BUTTONS = {
     "button1": {"clear", "清空"},
     "button2": {"cancel", "取消"},
 }
-EDIT_TITLES = {"edit / paste text", "编辑 / 粘贴文本"}
+EDIT_TITLES = {"text tools", "文本工具"}
 EDIT_BUTTONS = {
     "button1": {"copy all", "复制全部"},
     "button2": {"close", "关闭"},
