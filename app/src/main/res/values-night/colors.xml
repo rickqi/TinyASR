@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#121211</color>
-    <color name="surface">#1E1E1C</color>
-    <color name="text">#ECECEA</color>
-    <color name="muted">#A3A39D</color>
-    <color name="line">#2E2E2B</color>
-    <color name="accent">#3B76E8</color>
-    <color name="accent_dark">#2F5FC0</color>
-    <color name="live">#E06A5B</color>
+    <color name="bg">#080D17</color>
+    <color name="surface">#111A2B</color>
+    <color name="surface_soft">#17233A</color>
+    <color name="text">#F1F5FB</color>
+    <color name="muted">#9AA9C0</color>
+    <color name="accent">#6B9CFF</color>
+    <color name="on_accent">#07101F</color>
+    <color name="live">#FF7A87</color>
+    <color name="warning">#F5B84B</color>
+    <color name="ripple_neutral">#26FFFFFF</color>
+    <color name="ripple_on_accent">#33000000</color>
     <color name="ic_launcher_background">#2F6FDE</color>
 </resources>

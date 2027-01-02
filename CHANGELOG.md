@@ -1,8 +1,291 @@
 # 版本更新日志 / 版本更新信息
 
-当前版本：**1.8.7**（versionCode 31）
+当前版本：**1.8.29**（versionCode 53）
 
-当前版本：**1.8.7**（versionCode 31）
+## 1.8.29 — 2027-01-02｜菜单列表风格优化：圆角分组卡片、双行条目与图标（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。与 1.8.28 相比，本版重做原生菜单列表的视觉与信息层级：由单列长文本改为圆角卡片内的分组双行条目（图标 + 简洁标题 + 说明副标题 + 右侧箭头），并同步字体检查/冒烟脚本；识别算法、WASM、模型清单、页面与 7 项权限未改。Java 现为 28 个类 / 11,767 行（`MainActivity.java` 5,238 行）；`UiText` 与 `tools/ui_i18n_en.json` 683 条（新增简洁标题、副标题与分组标题，移除 8 条不再使用的旧长菜单标签；`UiText.java` 740 行）；`tools/web_i18n_en.json` 103 条、页面 144,096/143,791 字节未变；`tools/android_font_scale_check.py` 2326 行、`tools/android_smoke.py` 1223 行。未生成 1.8.29 源码包/发布清单，正式发布物仍为 1.7.0。
+
+**菜单卡片与分组**
+- `showMenuDialog()` 不再使用 `setItems()` 的长文本 AlertDialog 列表，改为自定义 `MenuAdapter`（`BaseAdapter` 双视图类型）与 `MenuRow`：AlertDialog 的标题“菜单 · 版本”和底部“关闭”按钮保留，标题、`select_dialog_listview` 与关闭语义不变。窗口背景切换为新的 `bg_menu_dialog.xml`（`surface` 填充、28dp 圆角），宽度限制为 560dp 与屏幕 94% 的较小值；列表去除默认分隔线，保留原生点击与无障碍节点。
+- 14 个入口分为 3 组，顺序与既有动作索引 0–13 完全一致：**功能与数据**（0 功能与更新、1 下载与缓存、2 录音文件、3 转写时间轴、4 录制与后台设置）；**工具与隐私**（5 隐私与安全、6 页面转写历史、7 诊断日志、8 识别上下文、9 开源许可与声明、10 隐私政策）；**界面与提示**（11 界面语言、12 外观主题、13 分屏与折叠屏使用提示）。分组标题使用 `item_menu_section.xml`（`menu_section`，11sp 中/英文、`muted`、加宽字距）。
+- 每个条目使用 `item_menu_row.xml`：左侧 40dp 圆角图标底（`bg_menu_icon.xml`，`surface_soft`）内的 22dp `accent` 线性/面性矢量图标；中间主标题（`android:id/text1`，15sp `sans-serif-medium`、`text` 色，过长可换行不省略）与说明副标题（`android:id/text2`，12sp `muted`，最多 2 行）；右侧 `ic_menu_chevron` 引导箭头；行最小高度 64dp、上下 8dp 内边距，`foreground` 水波纹（避免根背景 overdraw）。新增 `ic_menu_features/download/recordings/settings/shield/history/log/license/policy/language/theme/guide/chevron` 13 个矢量资源，复用 `ic_timeline` 与 `ic_edit`；浅/深色由 `surface/surface_soft/text/muted/accent` token 自动适配。
+- 文案：菜单主标题由长说明改为简洁名称（如“功能与更新”“下载与缓存”“界面语言”“外观主题”），原详细用途移入副标题（如“版本说明、功能清单与更新信息”“模型进度、暂停、存储限额”“热词、术语与偏置强度；仅本机”）；“识别上下文”保留 ` · 已设置` 状态后缀。新增分组标题、简洁标题与副标题映射，并移除 8 条不再使用的旧长菜单标签；`tools/ui_i18n_en.json`/`UiText.java` 670→**683** 条（`UiText.java` 重新生成 740 行），英文无 CJK、占位符保持。
+- 测试适配：`tools/android_font_scale_check.py` 的 `MENU_ITEMS` 更新为简洁标题，`MENU_SECTIONS` 覆盖中英文 3 个分组标题；`check_menu()` 不再假设首屏固定 5 项，改为记录首屏完全可见条目，循环滚动上限 12→24 次以适配双行高行，滚动过程中收集 `menu_section` 并断言 3 个分组标题全部可达，同时保持全部 14 项每行 ≥48dp、标题与列表/CLOSE 布局检查；`open_menu_item()` 滚动上限同样提高。`tools/android_smoke.py` 的 `open_menu_entry()` 与 `open_logs_dialog()` 改为在 `select_dialog_listview` 内滚动查找目标条目再点击，避免菜单更高后较长条目不在首屏；菜单/诊断仍为 2 次点击，91 次 UI 操作不变。`ui_actions` 预计保持 80（字体检查仅改为滚动读取）。
+- **边界**：仅改原生菜单的展示与测试定位，不改变菜单动作、图标语义或页面/WASM/模型/权限；200% 字体下由字体检查验证 14 项与 3 个分组标题完全可见、每行 ≥48dp、无省略标题，普通字体的视觉样式需在真机/模拟器查看（可另存截图）；深色/浅色由既有 token 适配，未做 Material 3 迁移。
+
+## 1.8.28 — 2027-01-02｜新增分屏/折叠屏适配向导，并在字体检查中自动走完 3 步（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。与 1.8.27 相比，本版新增原生“分屏与折叠屏使用提示”向导（3 步底部面板）、首次进入多窗口/窗口形态变化且空闲时的自动提示、`adaptive_guide_seen` 本机偏好，并在字体检查中自动走完 3 步验证按钮、消息与已读持久化；识别算法、WASM、模型清单与 7 项权限未改。Java 现为 28 个类 / 11,600 行（`MainActivity.java` 5,084 行）；`UiText` 与 `tools/ui_i18n_en.json` 670 条（+15），`tools/web_i18n_en.json` 103 条；页面仍为 144,096/143,791 字节；字体检查 2301 行。未生成 1.8.28 源码包/发布清单，正式发布物仍为 1.7.0。
+
+**分屏/折叠屏适配向导**
+- 菜单新增第 14 项“分屏与折叠屏使用提示”，使用原生 AlertDialog 3 步底部面板（复用 `applyBottomSheet()` / `ensureAlertButtonPanelVisible()`，420dp 高度上限并随内容滚动）。步骤 1/3 说明支持 Android 分屏、自由窗口与折叠屏展开/折叠，窗口大小变化保留当前页面/转写/录音状态，小空间按可用高度自适应并可滚动；步骤 2/3 说明录音与麦克风焦点：切到其他应用时按“录制与后台设置”策略默认停止并释放麦克风，后台继续需通知权限与前台服务，分屏下两个应用不能同时独占麦克风，来电/耳机拔出仍自动停止；步骤 3/3 说明小屏/大字体下按钮保持 ≥48dp、对话框可滚动、键盘遮挡可收起或滚动，并提示可从菜单重新查看、只在本机记录是否已读。
+- 自动提示：`AppSettings` 新增 `adaptive_guide_seen` 偏好（默认 false）。`MainActivity` 在 `onMultiWindowModeChanged(true)` 或 `onConfigurationChanged()` 后判断 `isAdaptiveWindow()`（多窗口，或 `smallestScreenWidthDp≥600` / `screenWidthDp≥600`），在页面就绪、已跳过/完成首次引导、非录音/重转录/下载且无其他已知对话框显示时，延迟 700ms 自动显示一次；完成 3 步、点“关闭”或按返回取消都会写入 `adaptive_guide_seen=true`，之后不再自动弹出，但菜单入口始终可重新打开。首次引导完成/跳过后在自适应窗口也会延迟触发一次。自动提示不覆盖已有对话框，不改系统设置、不联网、不新增权限、不收集屏幕尺寸数据。
+- 文案与测试：`tools/ui_i18n_en.json` 由 655 增至 **670** 条（新增菜单项、3 个标题与 11 行说明的英文映射，`UiText.java` 重新生成）；`tools/android_font_scale_check.py` 菜单期望由 13 增至 **14 项**，新增 `check_adaptive_guide()`：从菜单第 14 项打开向导，依次验证 1/3、2/3、3/3 标题不省略且位于屏幕内、消息非空、Next/Close 与 Done/Close 按钮完整/不重叠/≥48dp，点击“下一步”两次与“完成”返回主界面，并断言 `adaptive_guide_seen=true` 写入 `settings.xml`；结果行新增 `adaptive_guide=checked`，`ui_actions` 由 75 增至 80。工作区/流程/页面/WASM/模型/权限未改（仅新增 Java/映射与工具），`tools/android_smoke.py` 仍 91 步。
+- **边界**：自动提示仅在进入多窗口/窗口或折叠形态变化且空闲时触发；未在真实折叠屏/自由窗口/分屏中验证自动弹出的视觉与焦点行为，未自动触发录音/重转录/下载进行中或无其他对话框时的自动提示分支；菜单手动打开与 3 步流程由字体检查在 AVD 上自动验证。向导只提供操作说明，不替代真实设备 TalkBack/小屏/分屏与 Material 3 走查。
+
+## 1.8.27 — 2027-01-02｜字体检查实际切换外观主题与界面语言，验证 WebView 同步、进程重启持久化与恢复跟随系统（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。与 1.8.26 相比，本版只扩展 `tools/android_font_scale_check.py`（**2248 行**）及版本/CHANGELOG/文档；应用代码、资源、页面、WASM、模型清单与 7 项权限均与 1.8.26 相同，Java 仍为 28 个类 / 11,464 行（`MainActivity.java` 4,973 行），`UiText`/`tools/ui_i18n_en.json` 655 条，`tools/web_i18n_en.json` 103 条，页面仍为 144,096/143,791 字节。未生成 1.8.27 源码包/发布清单，正式发布物仍为 1.7.0。
+
+**外观主题实际切换、同步与持久化**
+- 先前的 `check_theme_dialog()` 只验证外观主题单选框布局并取消；本版新增 `check_theme_switch()` 走真实菜单与选项：在“外观主题”列表中选择“深色主题”→核对“切换外观主题？”确认框的标题/消息/按钮（Switch / Cancel ≥48dp）→点击“确认切换”→等待 Activity 重建与离线提示结算。
+- 深色断言：`settings.xml` 的 `theme_mode=dark`；通过调试 WebView DevTools 执行 `window.matchMedia('(prefers-color-scheme: dark)').matches` 必须为 `true`；`cmd uimode night` 查询结果与切换前完全一致（只覆盖本应用 Activity 的配置，不改系统夜间模式）。
+- 进程重启持久化：深色生效后 `am force-stop com.tinyasr.mobile` 再启动应用，断言 `theme_mode=dark`、WebView `prefers-color-scheme: dark` 仍为真、系统夜间模式未变。
+- 再切换“浅色主题”断言 `theme_mode=light` 且媒体查询为 `false`；最后切换“跟随系统”断言 `theme_mode=auto` 且媒体查询回到基线（本机基线为 false）。任一断言失败时 `finally` 尝试恢复跟随系统并记录清理告警。结果行新增 `theme_cycle=checked theme_persist=checked`。
+
+**界面语言实际切换、页面同步与持久化**
+- 先前 `check_language_dialog()` 只验证语言单选框布局并取消；本版新增 `check_language_switch()`：以系统语言（AVD 为 en-US，自动模式为 English）为基线，读取当前原生主界面按钮标签和 WebView `document.documentElement.lang`；实际点击“界面语言”→选择相反语言（本机为简体中文）→核对“切换界面语言？”确认框并确认。
+- 断言 `ui_language=zh`、原生主界面四个按钮标签为中文（菜单/编辑 / 粘贴/时间轴/模型缓存）、WebView `documentElement.lang` 以 `zh` 开头；`getprop persist.sys.locale` 前后仍为 `en-US`（只改应用偏好，不改系统语言）。随后 `am force-stop` 并重启，中文偏好、原生标签与页面仍保持。最后选择“跟随系统”恢复 `ui_language=auto`、原英文标签与英文页面，结果行新增 `language_cycle=checked language_persist=checked`。若系统初始为中文，脚本会自动选择反向的 English 并同样恢复。
+- Develop/WebView 探测：`devtools_evaluate()` 的页面目标同时匹配 `web/index.html` 与 `web/index_en.html`；页面语言按 `document.documentElement.lang` 判断（English 仍用 `index.html` URL 而由 WebAssetServer 映射到 `index_en.html` 内容，不能靠 URL 判断）。
+
+**结果与边界**
+- 完整 `FONT_SCALE_CHECK_OK` 结果新增 `theme_cycle=checked theme_persist=checked language_cycle=checked language_persist=checked`，`ui_actions` 由 41 增至 **75**，其余检查（9/9 三按钮、2 双按钮、2 诊断导出确认框、1 清理录音列表、1 语言单选框、1 许可列表、1 外观主题单选框、菜单 13 项、`main_buttons=4`）保持不变；探测在 1.8.26 APK 上即通过，说明应用功能无需修改，本版仅把验证固化进工具。
+- **边界**：不验证录音/重新转写/下载中阻止主题或语言切换的保护分支；不改系统夜间模式或系统语言；只验证应用进程强制停止后的持久化，不等同整机重启；诊断下载/分享仍仅验证确认框并取消；仍为仅模拟器、破坏性、非默认 CI 的检查。
+
+## 1.8.26 — 2027-01-02｜主界面视觉改版、外观主题与诊断日志增强，并补齐语言/许可检查、冒烟重试与 Lint 0/0（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。与 1.8.25 相比，本版包含主界面视觉改版、外观主题、诊断日志增强与底部面板呈现（应用代码/资源/页面相应变化）；识别算法、WASM、模型清单与 7 项权限未改。Java 现为 28 个类 / 11,464 行（`MainActivity.java` 4,973 行）；`UiText` 655 条（由 643 增至 655，`tools/ui_i18n_en.json` 同步为 655 条）；`tools/web_i18n_en.json` 103 条。未生成 1.8.26 源码包/发布清单，正式发布物仍为 1.7.0。
+
+**主界面信息层级与视觉改版（P0/P1 主界面；WASM/模型/权限未改）**
+- `tools/prepare_web_assets.py` 的移动端 CSS 与 helper 脚本重排首页信息层级：新增 `#tinyasrTopRow`，承载顶部全宽模型/语言胶囊与状态芯片；`#status` 移入顶部并缩短就绪文案；录音区改为 `#recStage` 卡片与径向电平环（`#recRingFill` 随输入电平更新、`#recTime` 等宽计时、空闲/录音中双状态，并在 200% 字体下随正文尺寸放大），`#mic` 保持全宽唯一主操作；新增“更多”按钮与 `#tinyasrMoreMenu`，将“清空转写”（`#moreClear`）从主操作行收进菜单，旧 `#clear` 保留在 DOM 中但隐藏；结果标题栏新增复制图标按钮 `#transcriptCopy`，通过新的原生桥 `copyTranscriptFromPage()` 复用原有 `copyTranscript()` 复制逻辑；时间轴当前句使用强调色时间按钮与左侧色条高亮，时间列随字号自适应；`#lid` 的 tinylid 原始明细收成语种芯片，点击可展开原明细；录音/结果卡片采用新的圆角与无描边表面层级，浅色/深色 CSS 变量与原生 `colors.xml`/`values-night` 同步。
+- 原生壳头部改为品牌图标 + `TinyASR` + 短副标题，底部改为三按钮浮动操作坞并移除重复的复制按钮；`MainActivity` 新增 `copyTranscriptFromPage()` 桥接并复用既有复制逻辑；页面与英文字符串映射随新界面更新，`tools/e2e_web_test.py` 与 `tools/test_web_patch.py` 同步适配。
+- 生成页面：`app/src/main/assets/web/index.html` **144,096 字节 / `63d4bdab015a1cba75110bee71ed25147a0a9cd24054e05e999572cf05c39e00`**；`index_en.html` **143,791 字节 / `942eb3f7dafe521ebb26fe9383061c9c88f78eec7c6644fca6b8930b3561cc5c`**；WASM/模型/权限未改。
+
+**外观主题、诊断日志与底部面板增强**
+- 新增“外观主题（跟随系统 / 浅色 / 深色）”菜单项与单选项对话框；`AppSettings` 新增 `theme_mode` 偏好与 `THEME_AUTO`/`THEME_LIGHT`/`THEME_DARK` 常量。`MainActivity.attachBaseContext` 依据显式主题覆盖 Activity/WebView 的 `uiMode`；切换时先显示确认框，确认后写入偏好并 `recreate()`，录音、重新转写或模型下载进行中时阻止切换。
+- 诊断日志改为全屏控制台窗口（保留标准 `AlertDialog` 的标题与按钮节点以保证无障碍与回归测试可用；`bg_console.xml` 提供控制台窗口背景），日志正文增加弱表面圆角面板与行距，保留原文并对 `ERROR`/`WARN`/`INFO`/`DEBUG` 级别标记着色；新增“全部/错误/警告/信息”筛选 chips（复用 `LogFilter` 的 `level:` 查询并与搜索、分页组合）；日志视图高度在窗口显示后按剩余视口自适应（小屏/超大字体由外层 `ScrollView` 滚动），并缩短分页列宽以在 200% 字体下保持全部操作按钮可见。
+- 原生“编辑/时间轴/模型缓存”按钮增加线性图标；欢迎引导、首次准备失败与离线说明对话框改为底部面板呈现（保留标准 `AlertDialog` 的标题、消息、按钮语义与测试节点，并设可滚动消息区适配大字体）。
+- `UiText` 与 `tools/ui_i18n_en.json` 新增 12 条外观主题/日志相关文案（651→655 条，`UiText.java` 重新生成）；`tools/android_font_scale_check.py`（1836 行）保留语言/许可检查并新增 `check_theme_dialog()`，菜单滚动校验扩展到 **13 项**，结果行新增 `theme_dialog=checked` 并动态输出 `menu_items=13`、`main_buttons=4`，`ui_actions=41`。自动断言覆盖 9/9 个三按钮、2 个双按钮、2 个诊断导出特殊确认框、1 个清理录音列表、1 个语言单选框、1 个许可列表与 1 个外观主题单选框；其余对话框/真机走查未逐项覆盖。
+
+**U-06 大字体检查与冒烟加固**
+- 新增“界面语言”单选框与“开源许可与声明”列表检查，校验标题、列表与按钮栏在屏幕内且互不重叠、列表项与取消/关闭按钮完整且各 ≥48dp；列表支持滚动逐屏确认全部选项；About → 开源许可 → 关闭后回到诊断面板，再关闭面板返回主界面；两处只验证并取消，不切换语言、不打开许可文档。结果新增 `language_dialog=checked license_chooser_dialog=checked`；兼容旧版与当前两代主界面标题/副标题。
+- `tools/android_smoke.py`（1210 行）在“反复刷新增长日志”步骤对瞬时缺失 Refresh 的 UI 树最多重新读取 8 秒后再判定失败；91 次 UI 操作内容未变。
+- 清理 `line`、`accent_soft`、`live_soft`、`success`、`success_soft` 颜色与 `stroke_thin` 尺寸等未使用资源（`live` 保留用于 ERROR，并新增 `warning`），移除根布局与主题重复的背景；Android Lint 保持 **0 error / 0 warning**。
+
+**构建**
+- 版本升至 1.8.26 / 50；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.26 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.25 — 2027-01-01｜U-06 扩展到诊断包下载/分享特殊确认框与清理录音列表对话框（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.24 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 仍为 28 个类 / 11,200 行。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py`（1699 行）新增 `check_diagnostic_confirm()`，覆盖诊断包下载与分享两个特殊确认框：在已校验的诊断日志面板点击“下载诊断”与“分享诊断”，分别等待“下载诊断包？”/“分享诊断包？”；断言标题完整不省略且位于屏幕内、长消息位于消息 ScrollView 内、脱敏 CheckBox 文案匹配（含 redacted export/脱敏导出）且高 ≥48dp、`CANCEL` 与行内 `DOWNLOAD`（或 `SHARE`）按钮完整且各 ≥48dp，并断言标题、消息 ScrollView、脱敏复选框与两个按钮两两不重叠；点击 `CANCEL` 返回诊断面板，不生成或分享诊断包。
+- 新增 `check_prune_recordings_dialog()`，覆盖“清理录音”列表选择对话框：在含合成录音的录音库对话框点击“清理”，等待“清理录音”列表框；断言标题完整且在屏幕内、选项列表与标题/按钮栏互不重叠、四个选项（只保留最近 10/50/200 条、删除全部录音）在 200% 字体下全部位于列表内且每个列表行 ≥48dp、唯一 `CANCEL` 按钮位于按钮栏内且 ≥48dp、无额外按钮；点击 `CANCEL` 返回主界面，不执行清理。选项按英文或中文完整匹配。
+- 结果行新增 `diagnostic_download_confirm=checked diagnostic_share_confirm=checked recordings_prune_dialog=checked`，`ui_actions=34`。相对 1.8.24 的 29 次：诊断下载与分享确认各打开+取消共增加 4 次；录音库原先点击 `CLOSE` 关闭改为点击“清理”打开列表再点击 `CANCEL`，净增 1 次，合计 34 次。自动断言覆盖 9/9 个三按钮 `AlertDialog`、2 个双按钮 `AlertDialog`，并新增 2 个诊断导出特殊确认框与 1 个清理录音列表对话框；其余特殊对话框与真机走查仍未逐项覆盖。脚本仍仅在模拟器/`--avd` 上运行、清应用数据并临时改字体/网络/提供方，**不纳入默认 CI**。
+- 1.8.24 APK 上的 200% 探针通过：`FONT_SCALE_CHECK_OK ... diagnostic_download_confirm=checked diagnostic_share_confirm=checked recordings_prune_dialog=checked ui_actions=34`，字体回读 1.5、网络恢复 `0/0/1`、WebView 提供方 `enabled=1`。1.8.25 最终结果见 `TEST-REPORT.md` 与 `DEBUG-1.8.25-README.txt`。
+
+**构建**
+- 版本升至 1.8.25 / 49；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.25 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.24 — 2027-01-01｜U-06 补充双按钮确认对话框自动化：页面历史清空确认与诊断日志清空确认（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.23 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 仍为 28 个类 / 11,200 行。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py`（1537 行）从三按钮 `AlertDialog`（9/9）扩展到双按钮确认框，新增通用 `check_two_button_confirm()`：断言标题完整、不省略且位于屏幕内，消息非空，标题、消息与按钮栏互不重叠，不存在意外第三按钮，并复用既有按钮检查验证 `button1`/`button2` 为 Button、文案匹配、完整位于按钮栏与屏幕内、互不重叠且各 ≥48dp（200% 字体）。
+- 页面历史检查新增“清空页面历史？”双按钮确认框：在已打开并校验的三按钮页面历史对话框点击“清空历史”，等待确认框出现，校验消息、标题与 `CLEAR` / `CANCEL`（清空 / 取消）按钮栏布局后点击 `CANCEL` 返回主界面；按 Android `AlertDialog` 机制，点击中性按钮时外层页面历史对话框会关闭，故不再单独点击外层取消。全程不执行清空。
+- 诊断日志检查在打开并校验含搜索框与 9 个操作按钮的诊断面板后，点击“清空”，等待“清空诊断日志？”双按钮确认框，校验标题、消息与 `CLEAR` / `CANCEL` 按钮栏布局后点击 `CANCEL` 返回诊断面板，再继续原有 About 三按钮对话框检查；全程不执行清空。
+- 结果行新增 `page_history_confirm=checked diagnostics_clear_confirm=checked`，`ui_actions=29`（原 26：新增打开两处确认框各 1 次与确认框取消各 1 次，页历史不再单独点击外层取消 1 次）。自动断言覆盖 9/9 个三按钮 `AlertDialog`，并新增 2 个双按钮 `AlertDialog`；其余双按钮、诊断导出/分享确认等特殊对话框与真机走查仍未逐项覆盖。检查仍为模拟器/`--avd` 专用、清应用数据并临时改字体/网络，**不纳入默认 CI**。
+- 1.8.23 APK 上的 200% 探针通过：`FONT_SCALE_CHECK_OK ... page_history_confirm=checked diagnostics_clear_confirm=checked ui_actions=29`，字体回读 1.5、网络恢复 `0/0/1`、WebView 提供方 `enabled=1`。1.8.24 最终结果见 `TEST-REPORT.md` 与 `DEBUG-1.8.24-README.txt`。
+
+**构建**
+- 版本升至 1.8.24 / 48；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.24 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.23 — 2027-01-01｜U-06 补齐麦克风权限引导三按钮自动化，三按钮对话框覆盖达到 9/9（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.22 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 仍为 28 个类 / 11,200 行。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py`（1463 行）新增第 12 项麦克风权限引导检查：启动前在 `pm clear` 之外显式执行 `pm revoke --user 0 com.tinyasr.mobile android.permission.RECORD_AUDIO`，并清除 `user-set` / `user-fixed` / `review-required` / `revoked-compat` / `revoke-when-requested` 标志，确保每次从未授权且无历史选择的首次请求状态开始；检查先断言 `RECORD_AUDIO: granted=false`。
+- 通过调试构建的 WebView DevTools（`adb forward tcp:<临时端口> localabstract:webview_devtools_remote_<pid>`）与仅使用 Python 标准库实现的最小 WebSocket 客户端，在主页面执行 `Runtime.evaluate` 调用 `navigator.mediaDevices.getUserMedia({audio:true})`；无需下载模型或等待页面“准备就绪”，也不修改应用实现。随后等待系统录音权限弹窗（`permissioncontroller` 的 `permission_deny_button`，提示文本含 `record audio`），点击 `DON’T ALLOW` 拒绝一次。
+- 首次拒绝后 `shouldShowRequestPermissionRationale=true`，应用显示三按钮“需要麦克风权限”对话框；断言标题完整不省略且位于屏幕内、说明非空且含麦克风文案、消息与按钮栏不重叠，以及 `GRANT` / `CANCEL` / `SETTINGS` 三按钮完整、不重叠、各 ≥48dp（200% 字体实测各高 143px），点击 `CANCEL` 返回主界面。结果行新增 `mic_dialog=checked`，`ui_actions=26`；自动断言覆盖 **9/9** 个三按钮 `AlertDialog`，双按钮/其他特殊对话框仍未逐项覆盖。
+- 检查后 `RECORD_AUDIO` 保持 `granted=false`（用户拒绝一次，`USER_SET`）；下次运行启动前会再次撤销并清除标志。mic 检查依赖可调试 APK 的 WebView 调试（WebView DevTools）与系统权限弹窗，不新增第三方依赖或互联网访问；录音库、mic 与 WebView 检查均要求可调试测试 APK，WebView 检查仍要求专用 AVD 且 shell 可临时禁用/恢复提供方。脚本仍仅支持模拟器/`--avd`、清应用数据、临时改 `font_scale` 与网络状态、不纳入默认 CI。
+- 修复大字体检查的启动对话框时序假设：离线准备失败对话框与首启引导来自不同异步路径，冷启动 AVD 上引导可能先显示或叠在失败对话框之上；`wait_launch_state()` 现识别引导态，启动循环可任意顺序验证失败对话框与引导，直到两者均处理并进入主界面（最终 `--avd` 冷启动复测通过）。
+- 1.8.22 APK 上的 mic 探针通过：`FONT_SCALE_CHECK_OK ... recordings_dialog=checked mic_dialog=checked webview_dialog=checked ui_actions=26`，字体回读 1.5、网络恢复 `0/0/1`、提供方 `enabled=1`；1.8.23 最终结果见 `TEST-REPORT.md` 与 `DEBUG-1.8.23-README.txt`。
+
+**构建**
+- 版本升至 1.8.23 / 47；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.23 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.22 — 2027-01-01｜修复 WebView 提供方缺失时的启动崩溃并覆盖 WebView 兼容性三按钮对话框（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。资源、页面、WASM、模型清单与 7 项权限与 1.8.21 相同；本版修改 `MainActivity` 的 WebView 启动失败降级路径，并扩展 AVD 大字体检查、版本号、CHANGELOG 与文档。
+
+**修复与 U-06 大字体自动化**
+- 修复系统 WebView 提供方缺失/禁用时的启动崩溃：`MainActivity.onCreate()` 捕获 `setContentView()` 因 WebView 布局加载失败抛出的异常（`MissingWebViewPackageException` 及对应的 `InflateException`），不再直接崩溃，而是显示原生“WebView 兼容性检查未通过”三按钮对话框（重试 / 打开 WebView 设置 / 退出应用）。`showCapabilityDialog()` 对 `loadingBar` 做空保护；WebView 尚未创建时，“重试”改为 `recreate()`，以便安装/启用 WebView 后重新创建界面。
+- `tools/android_font_scale_check.py`（1211 行）新增第 11 项检查：记录当前 WebView 提供方（专用 AVD `tinyasr_test` 的唯一提供方为 `com.android.webview` 124.0.6367.219），先显式 `pm enable --user 0` 再 `pm disable-user --user 0`，核对包状态达到 `enabled=3` 并等待 3 秒；冷启动 AVD 的首次禁用可能仍被系统缓存（应用继续显示离线准备失败对话框），此时自动重新启用并进入下一轮，最多 3 轮，直到兼容性对话框出现。随后断言标题、非空提示文本、消息与按钮栏不重叠，以及“重试 / 打开 WebView 设置 / 退出应用”三按钮完整、不重叠、各 ≥48dp；点击“退出应用”后确认对话框消失，再用 `pm enable --user 0` 恢复提供方并回读 `enabled=1`。恢复同时在 `finally` 中兜底，失败以 `FONT_SCALE_CLEANUP_WARNING: restore webview provider` 报告。
+- 结果行新增 `webview_dialog=checked`，UI 操作计数为 `ui_actions=24`。自动断言现覆盖 9 个三按钮对话框中的 8 个；剩余 1 个为麦克风权限引导；双按钮/其他特殊对话框仍未逐项覆盖。探针及最终构建结果见 `TEST-REPORT.md` 与 `DEBUG-1.8.22-README.txt`。
+- 脚本仍仅支持模拟器/`--avd`，清应用数据、默认要求离线 AVD、临时改 `font_scale`、恢复并回读，**不纳入默认 CI**；录音库检查要求可调试测试 APK 与 `run-as`，WebView 检查要求专用 AVD 且 shell 可临时禁用/恢复当前提供方。Java 现为 28 个类 / 11,200 行；资源/页面/WASM/模型权限与 101/643 条映射未改；`tools/android_smoke.py` 未改。
+
+**构建**
+- 版本升至 1.8.22 / 46；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.22 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.21 — 2027-01-01｜字体检查新增 --isolate-offline 自动离线隔离与网络恢复（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.20 相同；本版只扩展 AVD 大字体检查脚本的网络隔离与恢复、增加参数校验、版本号、CHANGELOG 与文档。
+
+**U-06 大字体自动化 / 测试可靠性**
+- `tools/android_font_scale_check.py` 新增 `--isolate-offline`：检查前读取并保存 `airplane_mode_on`、`wifi_on`、`mobile_data`，随后执行 `cmd connectivity airplane-mode enable`、`svc wifi disable`、`svc data disable`，等待 3 秒后校验飞行模式已开启，并把保存值/隔离中状态写入日志。`finally` 在恢复 `font_scale` 之后按保存值恢复网络（原始飞行模式关闭时关闭飞行模式，按原值启停 Wi‑Fi/移动数据），等待并回读校验一致；恢复失败以 `FONT_SCALE_CLEANUP_WARNING: restore network` 报告，不掩盖检查结果。若 AVD 原本已处于飞行模式则保持开启。`--isolate-offline` 与 `--allow-online` 互斥（argparse 报错）。默认不传该参数时行为不变。
+- 新增日志：`offline isolation: saved airplane_mode_on=... wifi_on=... mobile_data=...`、`offline isolation active: ...`、`network state restored: ...`。1.8.20 APK 上 `--avd --isolate-offline` 探针通过：保存 `0/0/1`，隔离中 `1/0/0`，恢复 `0/0/1`，`FONT_SCALE_CHECK_OK ... recordings_dialog=checked ui_actions=23`，清理回读 1.5。1.8.21 最终构建结果见 `TEST-REPORT.md`。
+- 自动断言覆盖仍为 9 个三按钮对话框中的 7 个；剩余 2 个（麦克风权限引导、WebView 兼容性）及双按钮/其他特殊对话框未逐项覆盖。Java 仍为 28 个类 / 11,172 行，Java/资源/页面/WASM/模型权限与 101/643 条映射未改；`tools/android_smoke.py` 未改。脚本仍仅支持模拟器/`--avd`、清应用数据、临时改 `font_scale`、默认要求离线 AVD、**不纳入默认 CI**；新增录音库检查仍要求可调试测试 APK 与 `run-as`。
+
+**构建**
+- 版本升至 1.8.21 / 45；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.21 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.20 — 2027-01-01｜U-06 大字体检查扩展到含已保存录音的录音库三按钮对话框（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.19 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py` 新增非空录音库断言：在可调试测试包上通过 `run-as` 向应用私有 `files/recordings/` 写入仅用于测试的零字节文件 `rec-20270101-170000-en-1s.wav`（不修改应用实现；列表按文件名解析显示名/时长），从菜单进入“录音文件”，要求标题为 `Recordings (1)` / `录音文件（1）` 且完整不省略、`select_dialog_listview` 位于屏幕内且不与 `buttonPanel` 重叠、列表行包含该合成录音名，CLEAN UP / CLOSE / SAVE 三个按钮完整、不重叠、各 ≥48dp（实测各高 143px，ListView 高 274px）；CLOSE 返回主界面。`finally` 中删除合成录音文件。
+- 结果行新增 `recordings_dialog=checked`，UI 操作计数为 `ui_actions=23`。1.8.19 APK 上扩展探针通过（2.0 字体、1080x1920/420dpi）；1.8.20 最终构建结果见 `TEST-REPORT.md`。自动断言现覆盖 9 个三按钮对话框中的 7 个（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文、关于、含已保存录音的录音库）；剩余 2 个（麦克风权限引导、WebView 兼容性）未逐项自动断言，均已统一调用按钮栏修复辅助；双按钮/其他特殊对话框仍未专门覆盖。
+- 脚本仍仅支持模拟器/`--avd`，清应用数据并临时改 `font_scale`，默认要求离线 AVD（`--allow-online` 可跳过首启断言），恢复并 4s+sync+1s 回读，**不纳入默认 CI**；由于新增 `run-as` 步骤，本项检查要求可调试测试 APK。Java 仍为 28 个类 / 11,172 行，Java/资源/页面/WASM/模型权限与 101/643 条映射未改；`tools/android_smoke.py` 未改。
+
+**构建**
+- 版本升至 1.8.20 / 44；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.20 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.19 — 2027-01-01｜E-02 英文页面替换收紧为精确出现次数校验（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、生成页面、WASM、模型清单与 7 项权限与 1.8.18 相同；本版只收紧 Web 补丁生成器的英文映射契约、增加工具测试，并更新版本/CHANGELOG/文档。
+
+**E-02 Web 补丁治理**
+- `tools/prepare_web_assets.py` 的 `make_english_page()` 不再对 101 条 [中文, 英文] 映射只检查“存在”后无条件 replace-all：每条替换现在按顺序校验精确出现次数。93 条单次替换要求恰好出现 1 次；8 条多次替换在 `WEB_I18N_OCCURRENCE_COUNTS` 中显式登记（`TinyASR 离线语音转写` 2、`● 开始录音` 4、`转写文字会显示在这里。点击“开始录音”，或选择音频/视频文件。` 3、`status("正在下载模型…")` 2、`status("麦克风：" + esc(err.message))` 2、`卓易通` 2、`"正在聆听…"` 2、`转写历史（本机）` 2）。新增 `load_web_i18n_occurrence_counts()` 校验登记表：源字符串必须在 101 条映射中，次数必须为 ≥2 的整数，其余一律按 1 次处理。
+- `tools/test_web_patch.py` 新增精确次数契约检查（8 条多次源、其余 1 次）与负向测试：在生成的中文页末尾重复追加 `TinyASR 离线语音转写` 后，生成器必须因 “expected 2 occurrence(s), found 3” 失败。页面输出字节不变：`index.html` 124,076 字节 / `5a692266…`，`index_en.html` 123,781 字节 / `8eac343e…`；101 条映射、71 个命名补丁钩子、643 条原生映射未改。
+- 未改应用 Java/资源/生成页面/WASM/模型权限；Java 仍为 28 个类 / 11,172 行。上游 i18n 化（改造上游页面以消除逐条字符串替换）仍为后续独立步骤。
+
+**构建**
+- 版本升至 1.8.19 / 43；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.19 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.18 — 2027-01-01｜U-06 大字体检查扩展到诊断日志面板与“关于”对话框（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.17 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py` 新增两级断言：从菜单进入“诊断日志（搜索 / 筛选 / 下载 / 分享）”，要求标题完整、`customPanel` 位于屏幕内，搜索框位于自定义视图内且高度 ≥48dp，与 9 个操作按钮（复制本页、刷新、上一页、下一页、下载诊断、分享诊断、清空、关于、关闭）互不重叠；9 个按钮完整可见、位于自定义视图内、相互不重叠且各 ≥48dp。随后点击“关于”打开“关于 TinyASR 语音转写”，要求标题完整、正文非空且与按钮栏不重叠，LICENSES / CLOSE / UPDATES 三个按钮完整、不重叠、各 ≥48dp；CLOSE 返回诊断日志面板，再点面板“关闭”返回主界面。新增通用 `check_labeled_buttons` 供无资源 ID 的自定义按钮定位与校验。
+- 结果行新增 `diagnostics_dialog=checked about_dialog=checked`，UI 操作计数为 `ui_actions=20`。1.8.17 APK 上扩展探针通过（诊断面板搜索框 207px 高、9 个按钮均 ≥126px；关于对话框三按钮各 143px）；1.8.18 最终构建结果见 `TEST-REPORT.md`。
+- 自动断言现覆盖 9 个三按钮 `AlertDialog` 中的 6 个（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文、关于）；其余 3 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮）需权限拒绝/WebView 故障/已保存录音路径，未逐项自动断言，均已统一调用按钮栏修复辅助。诊断日志面板为自定义按钮布局，本次新纳入 9 个按钮与搜索框校验；双按钮/其他特殊对话框仍未专门覆盖。Java 仍为 28 个类 / 11,172 行，Java/资源/WASM/模型权限与 101/643 条映射未改；`tools/android_smoke.py` 未改。
+- 脚本仍仅支持模拟器/`--avd`，清应用数据并临时改 `font_scale`，默认要求离线 AVD（`--allow-online` 可跳过首启断言），恢复并 4s+sync+1s 回读，**不纳入默认 CI**。
+
+**构建**
+- 版本升至 1.8.18 / 42；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.18 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.17 — 2027-01-01｜U-06 大字体检查扩展到编辑/粘贴与识别上下文自定义视图对话框（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、页面、WASM、模型清单与 7 项权限与 1.8.16 相同；本版只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。
+
+**U-06 大字体自动化**
+- `tools/android_font_scale_check.py` 新增两个自定义视图对话框断言：点主界面“编辑 / 粘贴”打开编辑/粘贴文本对话框，要求标题完整、`customPanel` 与 `buttonPanel` 不重叠、EditText 完整位于自定义视图内，COPY ALL / CLOSE / PASTE 三个按钮完整、不重叠、各 ≥48dp，然后 CLOSE 返回主界面；从菜单进入“识别上下文（热词 / 术语）”，要求标题完整、自定义视图与按钮栏不重叠，SAVE / CANCEL / CLEAR SAVED 三个按钮完整、不重叠、各 ≥48dp，然后 CANCEL 返回。菜单滚动定位抽为共用 `open_menu_item`，保留既有首启失败、离线说明、引导 3/3、主界面、菜单 12 项与页面历史断言。
+- 结果行新增 `edit_dialog=checked context_dialog=checked`，UI 操作计数为 `ui_actions=15`。1.8.16 APK 上探针通过（编辑/粘贴与识别上下文对话框的三按钮各 143px，约 54dp，自定义视图未与按钮栏重叠）；1.8.17 最终构建结果见 `TEST-REPORT.md`。
+- 至此自动断言覆盖 9 个三按钮 `AlertDialog` 中的 5 个（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文）；其余 4 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮、关于）需权限拒绝/WebView 故障/已保存录音/诊断日志路径，未逐项自动断言；均已统一调用按钮栏修复辅助。Java 仍为 28 个类 / 11,172 行，Java/资源/WASM/模型权限与 101/643 条映射未改；`tools/android_smoke.py` 未改。
+- 脚本仍仅支持模拟器/`--avd`，清应用数据并临时改 `font_scale`，默认要求离线 AVD（`--allow-online` 可跳过首启断言），恢复并 4s+sync+1s 回读，**不纳入默认 CI**。
+
+**构建**
+- 版本升至 1.8.17 / 41；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.17 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.16 — 2027-01-01｜U-06 大字体按钮修复扩展到全部三按钮对话框与引导/页面历史自动化（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。页面/WASM/模型清单/7 项权限与 643 条 `UiText` 词条不变；原生仅把既有按钮栏可见性修复扩展到全部三按钮 `AlertDialog`，并增强字体检查脚本。
+
+**U-06 大字体与触控目标**
+- `MainActivity.ensureAlertButtonPanelVisible` 现应用于全部 9 个三按钮 `AlertDialog` 调用点：麦克风权限引导、编辑/粘贴、引导第 3 步（完成/跳过/查看功能清单）、WebView 兼容性检查、离线首启失败、录音库、页面转写历史、识别上下文、关于；在 200% 字体下按按钮行实际高度保留按钮栏、正文滚动，避免下方按钮被挤出或露出不足 48dp。旧版 1.8.15 实测引导 3/3 的 `SKIP` 仅 210×68px（约 26dp）、`FEATURES` 被挤出。
+- `tools/android_font_scale_check.py` 扩展：完成引导 1/3→3/3 步骤推进，断言 3/3 的 DONE/SKIP/FEATURES 完整可见、不重叠且各 ≥48dp 后再跳过；保留主界面与菜单 12 项断言；新增从菜单进入“页面转写历史（仅本机）”并断言开启/取消/清空历史三个按钮完整、不重叠、≥48dp 后取消返回主界面；字体缩放恢复、回读和清理逻辑不变。1.8.15 上扩展检查按预期失败（`onboarding 3/3: button2 label 'SKIP' is 210x68px, below 48dp (126px)`），1.8.16 结果见 `TEST-REPORT.md`。
+- 页面、WASM、模型清单、7 项权限与 643 条 `UiText` 词条不变；Java 28 个类 / 11,172 行。`tools/android_smoke.py` 未改。
+
+**构建**
+- 版本升至 1.8.16 / 40；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.16 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.15 — 2027-01-01｜U-06 大字体可访问性修复与 200% 字体/触控目标自动化（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。本版保持页面/WASM/模型清单/7 项权限与 643 条原生映射不变；原生仅精简离线首启失败对话框文案以修复 200% 字体下的按钮裁切，并新增可重复的 AVD 大字体/触控目标检查工具。
+
+**U-06 大字体与触控目标**
+- 修复 `MainActivity.maybeShowPreparationFailure` 的离线首启失败对话框在 `font_scale=2.0`（200%）下的可访问性问题：此前“重试 / 网络设置 / 离线说明”三个按钮竖排后超出按钮栏可视高度，`NETWORK` 被挤出、`OFFLINE` 仅露出 68px（约 26dp）。现在对话框只保留联网需求、错误详情和既有的“网络设置”打开系统网络/Wi‑Fi 设置、“离线说明”查看更多提示；详细排查条目（包括“可以尝试”四条）与下载/存储/离线说明移至可滚动正文的“离线使用与网络说明”对话框承载（CLOSE / RETRY 两个按钮完整可见且各 ≥48dp）。同时在对话框显示后由 `ensureAlertButtonPanelVisible` 将 `buttonPanel` 的最小高度提升到实际按钮栏内容高度，保证三个按钮完整可点、正文在剩余空间内滚动；按钮均完整可见、互不重叠且各 ≥48dp；复用既有 `UiText` 词条，未新增或删除映射；`MainActivity.java` 新增该辅助方法并精简文案，Java 合计 28 个类 / 11,164 行。
+- 新增 `tools/android_font_scale_check.py`（仅 Python 标准库 + adb/emulator，复用 `android_smoke.py` 的 adb/UI 辅助）：仅接受模拟器/`--avd`；安装 APK、清应用数据、授予通知权限并临时设置系统 `font_scale`（默认 2.0），随后验证离线首启失败对话框三个按钮、离线说明 CLOSE/RETRY、主界面标题/副标题与 Menu+4 个底部按钮的完整标签、≥48dp 触控目标、无重叠边界及 WebView 有效高度；再打开菜单验证标题含已安装版本、CLOSE 完整可见、首屏前 5 项与滚动后全部 12 项均完整可见且每行 ≥48dp；最后扫描本应用 `FATAL EXCEPTION`。脚本在 `finally` 中恢复原 `font_scale`（等待 4s + `sync` + 1s 并回读），并停止其启动的模拟器。
+- 脚本为**破坏性测试 AVD 集成检查**（清应用数据、临时改字体缩放），不指向共享或实体设备；默认要求离线 AVD 出现首启失败对话框，联网 AVD 可加 `--allow-online` 跳过该对话框断言。**不纳入默认 CI**。旧版 1.8.14 APK 首次运行按预期失败（`OFFLINE` 仅 327×68px < 48dp/126px），用于验证检查能捕获该回归；1.8.15 修复后的结果见 `TEST-REPORT.md`。
+
+**构建**
+- 版本升至 1.8.15 / 39；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.15 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.14 — 2027-01-01｜U-06 空状态插画与小范围动效：纯 CSS 图标、入场动画与减弱动态（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。原生 Java/资源、权限、WASM 与模型清单与 1.8.13 相同；本版只在页面 CSS 注入层增加空状态插画与小范围动效并重新生成中英文页面，同时递增版本号。
+
+**U-06 空状态与动效**
+- 在 `tools/prepare_web_assets.py` 的 `mobile-css` 注入块新增 `#out > .empty` 空状态样式：保留原占位文字与 DOM，用装饰性 `::before` 呈现 88px 圆角卡片和麦克风/声波 SVG 图标（base64 data URI；浅色描边 `#2f6fde`、深色 `#6b9cf0`，卡片底色/描边复用页面 `--surface`/`--line` 变量）；正文改居中、14px、`--muted`。不新增 DOM、JS、ARIA 文本或 i18n 词条，空状态仍通过原文本向辅助技术表达。
+- 新增 `tinyasrEmptyIn` 入场动画（0.32s：透明度 + 轻微上移/缩放），并为 `prefers-reduced-motion: reduce` 关闭空状态入场、录音点 `tinyasrPulse` 与时间轴光标动画，同时移除音量和时间轴分段的过渡；无该偏好时保留原交互反馈。
+- 重新生成 `app/src/main/assets/web/index.html`（124,076 字节，SHA-256 `5a6922664f516d363e5360dc9285d47102d0807df742a2a4562e4064b06ecd7b`）与 `index_en.html`（123,781 字节，SHA-256 `8eac343e4b59a1d0802a45a532d1146909f2075620c46010e7197065981735fa`）；英文页保持无 CJK。页面既有 CSP 已允许 data 图片，无需放宽安全策略；WASM、模型清单与 7 项权限未改。
+- 本工具页面契约与命名钩子未变（71 hooks、101 条 web 映射、643 条原生映射）。Playwright 对生成页的静态渲染检查：浅色/深色图标与卡片正常，空状态伪元素 88px、圆角 26px、动画 `tinyasrEmptyIn`，`prefers-reduced-motion` 下动画为 `none`；截图保存在 `build/verification/empty-state-1.8.14-{light,dark}.png`。
+
+**构建**
+- 版本升至 1.8.14 / 38；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.14 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.13 — 2027-01-01｜E-01/E-06 可重复 AVD 运行时检查：真实下载→离线缓存→`-no-audio` 原生回退（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.12 相同；本版新增可重复的 AVD 集成检查脚本与文档，并递增版本号。
+
+**测试与自动化（E-01/E-06）**
+- 新增 `tools/android_runtime_check.py`（仅用 Python 标准库与 adb/emulator，复用 `android_smoke.py` 的 adb/UI 辅助）：在专用 `-no-audio` AVD 上启动临时本地 204 captive-portal 探测、`adb root`、连接 AndroidWifi 并等待 `INTERNET&VALIDATED&NOT_SUSPENDED`；安装 APK、清数据、授予录音/通知权限并跳过首启引导；验证 3 个基础组件真实下载、`.verified` 与设备 SHA-256 均与 `model-manifest.json` 一致；录音/停止触发 `en-ru-uk.tzf.gz` 真实下载与校验；关闭 Wi‑Fi（`Active default network: none`）重启验证基础组件 `cache hit`，离线录音停止验证 `cache hit: en-ru-uk.tzf.gz` 与 `Done: English`；检查 `openMic NotReadableError → AudioRecord 16 kHz` 启动/分块/停止释放；退出时恢复原 captive-portal 设置与 Wi‑Fi 状态并停止其启动的模拟器。
+- 脚本只支持 `emulator-*` 串口或 `--avd`，会清空测试 AVD 的应用数据与模型并临时改动网络设置，**不应指向共享或实体设备**；真实下载依赖宿主网络访问模型镜像。**不纳入默认 CI 门禁**，按需在本机或带加速的 AVD 环境运行。
+- 应用代码/资源/页面/WASM/模型清单/权限与 1.8.12 相同；本版只新增工具、版本号、CHANGELOG 与文档。版本升至 1.8.13/37；复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.13 源码包/发布清单，正式发布物仍为 1.7.0。
+
+## 1.8.12 — 2027-01-01｜U-06 设计 token 收口：原生颜色、间距、圆角与字号资源化（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。页面、WASM、模型清单、权限与现有浅色/深色视觉保持不变；本版只把原生界面重复使用的设计值集中为资源 token，并让布局、按钮、对话框与文本引用这些 token。
+
+**U-06 设计 token**
+- 新增 `res/values/dimens.xml`：间距 `space_2`…`space_20`、最小触控目标 `touch_target_min=48dp`、按钮圆角 `radius_button=10dp`、描边/进度条/底栏高度等布局 token，以及字号 `type_overline`(11sp)、`type_caption`(12sp)、`type_label`(13sp)、`type_body`(14sp)、`type_title_small`(15sp)、`type_input`(16sp)、`type_title`(19sp) 与按钮自适应字号范围（9–13sp、10–14sp）。
+- `colors.xml`/`values-night/colors.xml` 新增 `on_accent`、`ripple_neutral`、`ripple_on_accent`；`bg_btn`/`bg_btn_primary` 与布局改用这些颜色与圆角/描边 token，移除 XML 中的硬编码颜色。
+- `MainActivity` 用 `dimenPx`/`setTextSizeToken` 与 `setupButtonText(...R.dimen...)` 引用同一套 token：替换 87 处常见间距 dp 字面量与 28 处字号字面量，`Color.WHITE` 改为 `on_accent`；仅保留对话框高度/滚动区等布局专用 `dp()` 计算。浅色/深色配色、字号、间距、圆角与 ≥48dp 触控目标保持原值。
+- 页面已使用 CSS `var(--...)` 颜色变量；本版不改页面/CSS/WASM，避免视觉变化与页面哈希漂移。
+
+**构建**
+- 版本升至 1.8.12 / 36；调试 APK 复用既有 Android Debug 证书（不签发新证书）；未生成 1.8.12 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.11 — 2026-12-31｜S-07 专用 SAST：固定版本 Semgrep、本地规则与只报告接入（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.10 相同；仅新增 SAST 工具/规则、CI Ubuntu 作业步骤与文档。
+
+**安全测试（S-07）**
+- 新增 `tools/sast_scan.py` 与 `tools/sast_rules.yml`：固定 `semgrep==1.190.0`，仅使用仓库内本地规则，`--metrics=off`、`--disable-version-check`，只读扫描 `app/src/main/java` 与 `tools`；JSON 与摘要报告写入 `build/sast/`。共 9 条规则覆盖 WebView 危险设置、JavaScript/JS 桥、Java 进程执行、弱摘要/弱加密、Python `shell=True`、动态代码执行/反序列化与 TLS 验证关闭。
+- `.github/workflows/ci.yml` 的 Ubuntu `host` 作业新增固定版本 SAST 安装、只报告扫描与 `sast-ubuntu-latest` artifact 上传；Windows 作业跳过。**只报告**：2 条 WARNING（`setJavaScriptEnabled(true)`、`addJavascriptInterface`）为有意保留的本地页面能力，不阻断门禁；不引入 baseline，也不隐藏新规则发现。
+- 本机 WSL 实跑输出 `SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR）；GitHub Actions 托管运行仍待推送后确认。Semgrep 仅作为开发/CI 工具，不进入 APK、不新增应用权限/网络请求。
+- 版本升至 1.8.11 / 35；调试 APK 复用既有 Android Debug 证书构建（不签发新证书）；未生成源码包/发布清单，正式发布物仍为 1.7.0。
+
+## 1.8.10 — 2026-12-31｜U-06/Lint warning 清零、图标与备份规则整理（非正式签名测试版）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书、不进行正式签名发布，不能覆盖安装正式版 1.7.0。页面、WASM、模型清单与 7 项权限未改；本版变更 Java 兼容性、资源配置及启动图标/备份规则。
+
+**资源与静态检查（U-06）**
+- Android Lint 由 **0 error / 41 warning** 降为 **0 error / 0 warning**：移除 minSdk 26 下不可达的 `SDK_INT` 分支（后台录音/下载通知与前台服务、音频焦点、WebView autofill、麦克风权限提示）；按 API 26+ 直接使用通知渠道与 `PendingIntent.FLAG_IMMUTABLE`。
+- 修复 Android 8.0/8.1 网络判定：`NET_CAPABILITY_NOT_SUSPENDED` 仅在 API 28+ 检查，避免旧系统误判网络不可用而阻止下载。
+- 移除未使用的 `accent_dark`/`live` 颜色与旧版密度 launcher PNG；自适应图标目录统一为 `mipmap-anydpi` 并补充 `monochrome` 层（Android 13+ 主题图标使用现有白色波形前景）。
+- 新增 `res/xml/data_extraction_rules.xml`，对云备份与设备迁移排除全部应用数据，并显式设置 `allowBackup=false` 与 `fullBackupContent=false`；移除根布局重复背景减少 overdraw；保留标题 `accessibilityHeading`（API 28+），并为清单版本注入、WebView JavaScript、系统属性读取及 APK 本地化上下文等有意用法添加带说明的局部 `@SuppressLint`/`tools` 注解。
+- 诊断日志退出标记的同步 `commit()` 结果现在被检查，失败时记录 WARN，保留同步语义；其余应用行为、界面文案与转写路径不变。
+
+**构建**
+- 版本升至 1.8.10 / 34；测试用调试 APK 复用既有 Android Debug 证书构建（不签发新证书）；未生成 1.8.10 源码包/发布清单，正式发布物仍为 1.7.0。构建与验证结果见 `TEST-REPORT.md` 顶部。
+
+## 1.8.9 — 2026-12-31｜E-01/E-06 跨平台 E2E：Linux/Piper 开源 TTS 夹具与托管 CI（非正式签名测试版）
+
+> 本版仍为测试用开发调试版，复用既有 Android Debug 证书，不签发新证书，不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用功能、页面、WASM、模型清单与 7 项权限与 1.8.8 相同；本版只更新测试/CI 工具与文档。
+
+**测试与 CI（E-01/E-06）**
+- `tools/e2e_web_test.py` 增加跨平台 TTS 夹具：未提供 `--en-wav/--zh-wav` 时，Windows 优先 SAPI（失败后回退 Piper），Linux/macOS 使用 Piper；新增 `--piper-dir`（默认 `TINYASR_TTS_DIR` 或 `~/tinyasr-tts`）。Piper 输出转为 16 kHz 单声道 16-bit WAV（优先 ffmpeg，缺少时回退 Python `audioop`）后送入原有 E2E。
+- 新增 `tools/fetch_tts_assets.py`：按固定大小与 SHA-256 校验下载英文 `en_US-lessac-medium`、中文 `zh_CN-huayan-medium` 语音（4 个文件）、中文 g2pW 模型归档与 g2pW wheel 内 3 个查表文件，并预热 `bert-base-chinese` tokenizer；可复用已校验文件，支持多镜像与重试。第三方语音/模型/查表只下载到本机缓存，**不提交仓库、不进入 APK**。
+- `.github/workflows/ci.yml`：Ubuntu 托管作业启用 E2E（`tts: piper`），安装固定版本 `piper-tts==1.9.3`、`transformers==5.13.0`、`sentence-stream==1.4.0`、`unicode-rbnf==2.5.2`，校验 ffmpeg，缓存并准备 TTS 资源；Windows 作业继续 `tts: sapi`，仅在该作业检测 Zira/Huihui 语音。macOS 托管作业仍未接入。
+- **测试稳健性**：Piper 输出具有随机性，英文可能被识别为单个时间轴片段；E2E 现在接受每种语言至少 1 个片段，并在可用时执行播放定位/自动滚动断言，同时要求至少一种语言产生多片段（本次为中文 2 段），避免把 TTS 随机性误判为应用回归。
+- **验证**：WSL Ubuntu 22.04 上 `tools/fetch_tts_assets.py` 在干净目录成功（`[tts] READY`）；自动 Piper 合成（无需 `--en-wav/--zh-wav`）后完整 E2E 输出 `E2E_OK`，覆盖中英文文件转写、3 个虚拟麦克风实时检测、F-10 历史、英文页面与连续中文提交；GitHub Actions 配置已更新，但托管运行结果仍待推送到 GitHub 后确认。
+- 版本升至 1.8.9 / 33；应用代码、页面、WASM、模型清单与权限未变；测试用调试 APK 复用既有 Android Debug 证书构建（不签发新证书）。未生成 1.8.9 源码包/发布清单，正式发布物仍为 1.7.0。
+
+## 1.8.8 — 2026-12-31｜E-01 诊断日志核心纯 Java 化与 JVM 断言（非正式签名测试版）
+
+> 本版仍为测试用开发调试版，复用既有 Android Debug 证书，不签发新证书，不进行正式签名发布，不能覆盖安装正式版 1.7.0。应用功能、页面、WASM、模型清单与 7 项权限与 1.8.7 相同。
+
+**测试与可维护性（E-01）**
+- 从 `DiagLog` 抽出纯 Java 辅助：`DiagLogPolicy`（2 MiB 日志/1 MiB 事件轮转判断、旧段删除与重命名、旧段在前/当前段在后的合并、显示控制字符清理）、`DiagLogQueue`（4096 行有界队列、满时丢弃计数、非阻塞 offer）与 `DiagLogReader`（当前/旧段读取缓存、仅追加尾部快路径、轮转/截断/失效后的全量重建）；`DiagLog` 保留 Android 适配层与原有锁/线程模型。
+- 保持既有轮转边界：段严格大于 2 MiB 才在下一次写入前轮转；旧段只保留一个。新增 `tools/java-tests/DiagLogTest.java` **39 项** JVM 断言，覆盖刚好 2 MiB/超出 1 字节、旧段替换、合并顺序/换行、队列满丢弃与不阻塞、追加缓存、变更旧段/截断/清空后的缓存失效、缺失段与 NUL/控制字符清理；JVM 合计 **351 项**。
+- `check_apk.py` 的必需类列表加入 `DiagLogPolicy`、`DiagLogQueue`、`DiagLogReader`；`run-java-tests.ps1` 纳入新测试。未新增网络请求或权限；调试包只用于内部测试。
 
 ## 1.8.7 — 2026-12-31｜页面级多轮转写历史（F-10，默认关闭、仅本机，非正式签名测试版）
 

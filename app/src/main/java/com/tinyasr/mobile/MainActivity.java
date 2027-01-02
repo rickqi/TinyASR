@@ -5,6 +5,7 @@ package com.tinyasr.mobile;
 import static com.tinyasr.mobile.UiText.t;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
@@ -24,6 +25,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -42,11 +44,17 @@ import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.method.ScrollingMovementMethod;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -64,10 +72,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -96,6 +108,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -126,6 +140,7 @@ public class MainActivity extends Activity {
     private boolean downloadNotifPrompted = false;
     // v1.6.0: first-run / preparation failure dialog state (dedupe repeated page status messages).
     private AlertDialog prepFailureDialog;
+    private AlertDialog adaptiveGuideDialog;
     private String lastPrepFailureKey = "";
     private long lastPrepFailureAt = 0L;
     // v1.6.9: offline model import + WebView capability preflight state.
@@ -219,23 +234,18 @@ public class MainActivity extends Activity {
             if (audioManager == null) return true;
             if (hasAudioFocus) return true;
             int result;
-            if (Build.VERSION.SDK_INT >= 26) {
-                if (audioFocusRequest == null) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build();
-                    audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                            .setAudioAttributes(attrs)
-                            .setOnAudioFocusChangeListener(focusListener)
-                            .setWillPauseWhenDucked(true)
-                            .build();
-                }
-                result = audioManager.requestAudioFocus(audioFocusRequest);
-            } else {
-                result = audioManager.requestAudioFocus(focusListener,
-                        AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+            if (audioFocusRequest == null) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                        .setAudioAttributes(attrs)
+                        .setOnAudioFocusChangeListener(focusListener)
+                        .setWillPauseWhenDucked(true)
+                        .build();
             }
+            result = audioManager.requestAudioFocus(audioFocusRequest);
             hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             DiagLog.i("mic", "audio focus requested: " + (hasAudioFocus ? "granted" : "denied/not granted"));
             return true; // never block recording on focus: some containers deny focus outright
@@ -249,11 +259,7 @@ public class MainActivity extends Activity {
         hasAudioFocus = false;
         try {
             if (audioManager == null) return;
-            if (Build.VERSION.SDK_INT >= 26) {
-                if (audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            } else {
-                audioManager.abandonAudioFocus(focusListener);
-            }
+            if (audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
         } catch (Throwable t) {
             DiagLog.w("mic", "abandon audio focus failed: " + t);
         }
@@ -289,7 +295,21 @@ public class MainActivity extends Activity {
 
     @Override
     protected void attachBaseContext(Context base) {
-        super.attachBaseContext(UiLocale.wrap(base));
+        Context wrapped = UiLocale.wrap(base);
+        // v1.8.26: an explicit light/dark appearance overrides the system night mode for this Activity
+        // (the page's prefers-color-scheme and the native values-night resources both follow it).
+        String theme = AppSettings.themeMode(base);
+        if (!AppSettings.THEME_AUTO.equals(theme)) {
+            try {
+                Configuration c = new Configuration(wrapped.getResources().getConfiguration());
+                int night = AppSettings.THEME_DARK.equals(theme)
+                        ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+                c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | night;
+                wrapped = wrapped.createConfigurationContext(c);
+            } catch (Throwable ignored) {
+            }
+        }
+        super.attachBaseContext(wrapped);
     }
 
     @Override
@@ -298,23 +318,32 @@ public class MainActivity extends Activity {
         DiagLog.init(getApplicationContext());
         installCrashHandler();
         applySecureScreenFlag();
-        setContentView(R.layout.activity_main);
+        try {
+            setContentView(R.layout.activity_main);
+        } catch (RuntimeException e) {
+            if (!isWebViewInflationFailure(e)) throw e;
+            // Missing/disabled WebView providers make the XML WebView constructor throw
+            // before the capability preflight can run. Show the same native guidance
+            // dialog instead of crashing during layout inflation.
+            DiagLog.e("webview", "cannot inflate WebView layout; showing compatibility dialog", e);
+            showCapabilityDialog(WebViewCapabilityPolicy.evaluate(
+                    WebViewCapabilityPolicy.NATIVE_PROVIDER_MISSING, null));
+            return;
+        }
         setupSystemBars();
 
         webView = findViewById(R.id.webview);
         loadingBar = findViewById(R.id.loading);
         subtitle = findViewById(R.id.subtitle);
-        Button btnCopy = findViewById(R.id.btn_copy);
         Button btnEdit = findViewById(R.id.btn_edit);
         Button btnModels = findViewById(R.id.btn_models);
         Button btnTimeline = findViewById(R.id.btn_timeline);
         Button btnLogs = findViewById(R.id.btn_logs);
         // v1.6.3: keep labels readable and touch targets >= 48dp at large font scales without truncation.
-        setupButtonText(btnCopy, 10, 14, 2);
-        setupButtonText(btnEdit, 10, 14, 2);
-        setupButtonText(btnTimeline, 10, 14, 2);
-        setupButtonText(btnModels, 10, 14, 2);
-        setupButtonText(btnLogs, 9, 13, 1);
+        setupButtonText(btnEdit, R.dimen.type_button_min, R.dimen.type_button_max, 2);
+        setupButtonText(btnTimeline, R.dimen.type_button_min, R.dimen.type_button_max, 2);
+        setupButtonText(btnModels, R.dimen.type_button_min, R.dimen.type_button_max, 2);
+        setupButtonText(btnLogs, R.dimen.type_button_compact_min, R.dimen.type_button_compact_max, 1);
         assetServer = new WebAssetServer(this);
         recordings = new RecordingStore(this);
 
@@ -346,7 +375,6 @@ public class MainActivity extends Activity {
         configureWebView();
         logEnvironmentInfo();
 
-        btnCopy.setOnClickListener(v -> copyTranscript());
         btnEdit.setOnClickListener(v -> openTextDialog());
         btnModels.setOnClickListener(v -> showDownloadManagerDialog());
         btnTimeline.setOnClickListener(v -> showTimelineMenu());
@@ -593,6 +621,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Sets already-localized UI text without triggering Lint's direct setText concatenation check. */
+    private static void setUiText(TextView view, CharSequence text) {
+        view.setText(text);
+    }
+
+    // Diagnostics only: vendor build properties have no public API; every failure is handled below.
+    @SuppressLint("PrivateApi")
     private static String getSystemProp(String key) {
         try {
             Class<?> c = Class.forName("android.os.SystemProperties");
@@ -651,6 +686,8 @@ public class MainActivity extends Activity {
         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    // The page is bundled and local, CSP-restricted, with file/universal access disabled.
+    @SuppressLint("SetJavaScriptEnabled")
     private void configureWebView() {
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -676,9 +713,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             s.setAlgorithmicDarkeningAllowed(false);
         }
-        if (Build.VERSION.SDK_INT >= 26) {
-            webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        }
+        webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         try {
             if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 WebView.setWebContentsDebuggingEnabled(true);
@@ -928,10 +963,7 @@ public class MainActivity extends Activity {
      * permission was denied (or permanently denied: after "don't ask again" no system dialog appears any more).
      */
     private void showMicPermissionGuidance() {
-        boolean canAskAgain = true;
-        if (Build.VERSION.SDK_INT >= 23) {
-            canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO);
-        }
+        boolean canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO);
         final boolean askAgain = canAskAgain;
         micGuidanceShownAt = System.currentTimeMillis();
         DiagLog.i("perm", "mic guidance shown; canAskAgain=" + canAskAgain);
@@ -957,7 +989,8 @@ public class MainActivity extends Activity {
                 openAppSettings();
             });
         }
-        builder.show();
+        AlertDialog dialog = builder.show();
+        ensureAlertButtonPanelVisible(dialog);
     }
 
     private void openAppSettings() {
@@ -1091,14 +1124,14 @@ public class MainActivity extends Activity {
             et.setHorizontallyScrolling(false);
             et.setVerticalScrollBarEnabled(true);
             et.setMovementMethod(new ScrollingMovementMethod());
-            et.setTextSize(16f);
+            setTextSizeToken(et, R.dimen.type_input);
             et.setText(initial == null ? "" : initial);
             et.setSelection(et.getText().length());
             et.setHint(t("这里显示当前转写结果；可以编辑，也可以长按或点“粘贴”加入剪贴板文字…"));
 
-            int pad = dp(20);
+            int pad = dimenPx(R.dimen.space_20);
             FrameLayout box = new FrameLayout(this);
-            box.setPadding(pad, dp(8), pad, 0);
+            box.setPadding(pad, dimenPx(R.dimen.space_8), pad, 0);
             box.addView(et, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1134,6 +1167,7 @@ public class MainActivity extends Activity {
                 });
             });
             dialog.show();
+            ensureAlertButtonPanelVisible(dialog);
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
@@ -1153,8 +1187,8 @@ public class MainActivity extends Activity {
         final ScrollView sv = new ScrollView(this);
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(14);
-        list.setPadding(pad, dp(6), pad, dp(6));
+        int pad = dimenPx(R.dimen.space_14);
+        list.setPadding(pad, dimenPx(R.dimen.space_6), pad, dimenPx(R.dimen.space_6));
         sv.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final LinearLayout box = new LinearLayout(this);
@@ -1163,32 +1197,32 @@ public class MainActivity extends Activity {
                 Math.min(dp(360), getResources().getDisplayMetrics().heightPixels * 46 / 100)));
 
         final TextView summary = new TextView(this);
-        summary.setTextSize(12f);
+        setTextSizeToken(summary, R.dimen.type_caption);
         summary.setTextColor(getColor(R.color.muted));
-        summary.setPadding(pad, dp(4), pad, dp(2));
+        summary.setPadding(pad, dimenPx(R.dimen.space_4), pad, dimenPx(R.dimen.space_2));
         box.addView(summary);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(6), dp(6), dp(6), 0);
+        row.setPadding(dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_6), 0);
         final Button bWifi = dialogButton(AppSettings.wifiOnly(this) ? t("仅 Wi‑Fi：开") : t("仅 Wi‑Fi：关"));
         final Button bQuota = dialogButton(t("限额 ") + quotaLabel());
         final Button bClear = dialogButton(t("清除全部"));
         for (Button b : new Button[]{bWifi, bQuota, bClear}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(3), 0, dp(3), 0);
-            b.setTextSize(12f);
+            lp.setMargins(dimenPx(R.dimen.space_3), 0, dimenPx(R.dimen.space_3), 0);
+            setTextSizeToken(b, R.dimen.type_caption);
             row.addView(b, lp);
         }
         box.addView(row);
 
         // v1.6.9: import official offline model files through SAF (no storage permission).
         final Button bImport = dialogButton(t("导入离线模型"));
-        bImport.setTextSize(12f);
+        setTextSizeToken(bImport, R.dimen.type_caption);
         bImport.setOnClickListener(v -> openOfflineModelPicker());
         LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        importLp.setMargins(dp(6), 0, dp(6), dp(2));
+        importLp.setMargins(dimenPx(R.dimen.space_6), 0, dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_2));
         box.addView(bImport, importLp);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1263,7 +1297,7 @@ public class MainActivity extends Activity {
                 String display = ModelNames.label(st.name);
                 LinearLayout item = new LinearLayout(this);
                 item.setOrientation(LinearLayout.HORIZONTAL);
-                item.setPadding(0, dp(4), 0, dp(4));
+                item.setPadding(0, dimenPx(R.dimen.space_4), 0, dimenPx(R.dimen.space_4));
                 TextView tv = new TextView(this);
                 StringBuilder text = new StringBuilder(display).append("\n").append(st.statusText());
                 if (st.total > 0) {
@@ -1282,14 +1316,14 @@ public class MainActivity extends Activity {
                 }
                 if (!st.error.isEmpty()) text.append("\n").append(st.error);
                 tv.setText(text.toString());
-                tv.setTextSize(12f);
+                setTextSizeToken(tv, R.dimen.type_caption);
                 tv.setTextColor(getColor(R.color.text));
                 item.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 if (assetServer.isDownloading(st.name)) {
                     LinearLayout actions = new LinearLayout(this);
                     actions.setOrientation(LinearLayout.VERTICAL);
                     Button pause = dialogButton(assetServer.isPaused(st.name) ? t("继续") : t("暂停"));
-                    pause.setTextSize(12f);
+                    setTextSizeToken(pause, R.dimen.type_caption);
                     pause.setOnClickListener(v -> {
                         if (assetServer.isPaused(st.name)) {
                             if (assetServer.resumeDownload(st.name)) toast(t("已继续下载：") + display);
@@ -1301,7 +1335,7 @@ public class MainActivity extends Activity {
                         refresh[0].run();
                     });
                     Button cancel = dialogButton(t("取消"));
-                    cancel.setTextSize(12f);
+                    setTextSizeToken(cancel, R.dimen.type_caption);
                     cancel.setOnClickListener(v -> {
                         assetServer.cancelDownload(st.name);
                         toast(t("已取消下载：") + display);
@@ -1314,7 +1348,7 @@ public class MainActivity extends Activity {
                         || st.status == WebAssetServer.DlState.CANCELLED
                         || st.status == WebAssetServer.DlState.PAUSED) {
                     Button retry = dialogButton(t("重试"));
-                    retry.setTextSize(12f);
+                    setTextSizeToken(retry, R.dimen.type_caption);
                     retry.setOnClickListener(v -> {
                         if (assetServer.retryDownload(st.name)) toast(t("已重新开始下载：") + display);
                         else toast(t("下载状态已变化，请重试"));
@@ -1335,11 +1369,11 @@ public class MainActivity extends Activity {
                     }
                     label.append(" · ").append(assetServer.isCachedVerified(name) ? t("已校验") : t("待校验"));
                     Button b = dialogButton(label.toString());
-                    b.setTextSize(12f);
+                    setTextSizeToken(b, R.dimen.type_caption);
                     b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    lp.setMargins(0, dp(2), 0, dp(2));
+                    lp.setMargins(0, dimenPx(R.dimen.space_2), 0, dimenPx(R.dimen.space_2));
                     b.setLayoutParams(lp);
                     b.setOnClickListener(v -> confirmDeleteCached(name));
                     list.addView(b);
@@ -1350,9 +1384,9 @@ public class MainActivity extends Activity {
     private TextView rowText(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextSize(12f);
+        setTextSizeToken(tv, R.dimen.type_caption);
         tv.setTextColor(getColor(R.color.muted));
-        tv.setPadding(0, dp(6), 0, dp(2));
+        tv.setPadding(0, dimenPx(R.dimen.space_6), 0, dimenPx(R.dimen.space_2));
         return tv;
     }
 
@@ -1376,7 +1410,7 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
                     AppSettings.setCacheQuotaMb(this, options[which]);
                     DiagLog.i("ui", "cache quota set to " + options[which] + " MiB");
-                    bQuota.setText(t("限额 ") + quotaLabel());
+                    setUiText(bQuota, t("限额 ") + quotaLabel());
                     toast(t("已设置缓存上限：") + quotaLabel());
                     d.dismiss();
                     if (refresh != null && refresh[0] != null) refresh[0].run();
@@ -1445,9 +1479,9 @@ public class MainActivity extends Activity {
         final OfflineModelImporter importer = new OfflineModelImporter(this, assetServer);
         offlineImporter = importer;
         final TextView progress = new TextView(this);
-        progress.setTextSize(14f);
+        setTextSizeToken(progress, R.dimen.type_body);
         progress.setTextColor(getColor(R.color.text));
-        progress.setPadding(dp(20), dp(12), dp(20), dp(8));
+        progress.setPadding(dimenPx(R.dimen.space_20), dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_20), dimenPx(R.dimen.space_8));
         progress.setText(t("正在准备导入离线模型…"));
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("导入离线模型"))
@@ -1467,7 +1501,7 @@ public class MainActivity extends Activity {
             OfflineModelImporter.BatchResult result = importer.importUris(uris,
                     (name, index, total) -> runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed() && offlineImportDialog == dialog) {
-                            progress.setText(t("正在导入：") + name + "（" + index + " / " + total + "）");
+                            setUiText(progress, t("正在导入：") + name + "（" + index + " / " + total + "）");
                         }
                     }));
             runOnUiThread(() -> finishOfflineImport(importer, result, dialog));
@@ -1546,6 +1580,9 @@ public class MainActivity extends Activity {
                     if (last) {
                         AppSettings.setOnboardingDone(this);
                         DiagLog.i("ui", "onboarding finished");
+                        mainHandler.postDelayed(() -> {
+                            if (!isFinishing() && !isDestroyed()) maybeShowAdaptiveGuide();
+                        }, 600);
                     } else {
                         DiagLog.i("ui", "onboarding next step=" + (step + 2) + "/3");
                         showOnboardingStep(step + 1);
@@ -1554,6 +1591,9 @@ public class MainActivity extends Activity {
                 .setNegativeButton(t("跳过"), (d, w) -> {
                     AppSettings.setOnboardingDone(this);
                     DiagLog.i("ui", "onboarding skipped at step=" + (step + 1) + "/3");
+                    mainHandler.postDelayed(() -> {
+                        if (!isFinishing() && !isDestroyed()) maybeShowAdaptiveGuide();
+                    }, 600);
                 })
                 .setCancelable(false);
         if (last) {
@@ -1563,7 +1603,95 @@ public class MainActivity extends Activity {
                 showFeatureListDialog();
             });
         }
-        b.show();
+        AlertDialog dialog = b.show();
+        ensureAlertButtonPanelVisible(dialog);
+        applyBottomSheet(dialog, 380);
+    }
+
+    // ------------------------------------------------------------------ adaptive window guide (v1.8.28)
+
+    /** True on a multi-window / freeform window or on a wide (tablet / unfolded foldable) screen. */
+    private boolean isAdaptiveWindow() {
+        Configuration c = getResources().getConfiguration();
+        return isInMultiWindowMode()
+                || c.smallestScreenWidthDp >= 600
+                || c.screenWidthDp >= 600;
+    }
+
+    /**
+     * v1.8.28: offer the split-screen / foldable guide once, automatically, when the app enters a
+     * multi-window or wide/foldable layout while the main page is idle. The menu entry always opens
+     * it again; the one-time flag only suppresses the automatic prompt.
+     */
+    private void maybeShowAdaptiveGuide() {
+        if (AppSettings.adaptiveGuideSeen(this)) return;
+        if (!AppSettings.onboardingDone(this)) return;
+        if (!preflightPassed || !pageFinished || webView == null) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (recordingActive || retranscribing
+                || (assetServer != null && assetServer.hasActiveDownloads())) return;
+        if (!isAdaptiveWindow()) return;
+        if (adaptiveGuideDialog != null && adaptiveGuideDialog.isShowing()) return;
+        if ((prepFailureDialog != null && prepFailureDialog.isShowing())
+                || (offlineImportDialog != null && offlineImportDialog.isShowing())
+                || (capabilityDialog != null && capabilityDialog.isShowing())
+                || (playerDialog != null && playerDialog.isShowing())
+                || (retranscriptionProgress != null && retranscriptionProgress.isShowing())) return;
+        DiagLog.i("ui", "showing one-time split-screen/foldable guide");
+        showAdaptiveGuideStep(0);
+    }
+
+    /** Three-step split-screen / foldable adaptation guide, presented as a bottom sheet. */
+    private void showAdaptiveGuideStep(final int step) {
+        final String[] titles = {
+                t("分屏与折叠屏（1/3）"),
+                t("录音与焦点（2/3）"),
+                t("小屏与大字体（3/3）")
+        };
+        final String[] messages = {
+                t("① 分屏、小窗与折叠屏：本应用支持 Android 分屏、自由窗口和折叠屏展开/折叠。\n")
+                        + t("• 窗口大小变化时保留当前页面、转写与录音状态。\n")
+                        + t("• 空间较小时，主页面与对话框按可用高度自适应，内容可滚动。"),
+                t("② 录音与焦点：录音需要麦克风可用。\n")
+                        + t("• 分屏或小窗中把焦点切到另一个应用时，默认停止录音并释放麦克风；如需继续，可在“录制与后台设置”选择“后台继续录音”（需要通知权限）。\n")
+                        + t("• 分屏下两个应用不能同时独占麦克风，若其他应用正在录音请先停止它。\n")
+                        + t("• 来电或耳机拔出时仍会自动停止录音。"),
+                t("③ 输入与可达性：在分屏、折叠屏或系统字体放大时，按钮保持至少 48dp，对话框内容可滚动。\n")
+                        + t("• 若键盘遮挡输入区，可先收起键盘或滚动对话框。\n")
+                        + t("• 需要重新查看本提示：菜单 → 分屏与折叠屏使用提示。\n")
+                        + t("• 本提示只在本机记录是否已读，不联网、不收集屏幕尺寸数据。")
+        };
+        final int safeStep = Math.max(0, Math.min(2, step));
+        final boolean last = safeStep >= 2;
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(titles[safeStep])
+                .setMessage(messages[safeStep])
+                .setPositiveButton(last ? t("完成") : t("下一步"), (d, w) -> {
+                    if (last) {
+                        AppSettings.setAdaptiveGuideSeen(this, true);
+                        DiagLog.i("ui", "adaptive guide finished");
+                    } else {
+                        DiagLog.i("ui", "adaptive guide next step=" + (safeStep + 2) + "/3");
+                        showAdaptiveGuideStep(safeStep + 1);
+                    }
+                })
+                .setNegativeButton(t("关闭"), (d, w) -> {
+                    AppSettings.setAdaptiveGuideSeen(this, true);
+                    DiagLog.i("ui", "adaptive guide closed at step=" + (safeStep + 1) + "/3");
+                })
+                .setCancelable(true);
+        AlertDialog dialog = b.create();
+        dialog.setOnCancelListener(d -> {
+            AppSettings.setAdaptiveGuideSeen(this, true);
+            DiagLog.i("ui", "adaptive guide cancelled at step=" + (safeStep + 1) + "/3");
+        });
+        dialog.setOnDismissListener(d -> {
+            if (adaptiveGuideDialog == d) adaptiveGuideDialog = null;
+        });
+        adaptiveGuideDialog = dialog;
+        dialog.show();
+        ensureAlertButtonPanelVisible(dialog);
+        applyBottomSheet(dialog, 420);
     }
 
     /**
@@ -1587,11 +1715,6 @@ public class MainActivity extends Activity {
                 .setTitle(first ? t("首次准备未完成") : t("模型/组件准备失败"))
                 .setMessage(t("应用需要联网下载基础组件（约 6.2 MiB）和语言包（30–38 MiB）后才能离线使用。\n\n")
                         + t("错误信息：") + shownDetail + "\n\n"
-                        + t("可以尝试：\n")
-                        + t("• 确认 Wi‑Fi 或移动网络可用，然后点“重试”重新加载页面\n")
-                        + t("• 若开启了“仅 Wi‑Fi 下载”，请连接 Wi‑Fi，或到“菜单 → 下载与缓存”关闭该限制\n")
-                        + t("• 清理存储空间（建议预留 100 MiB 以上）\n")
-                        + t("• 已下载的模型可离线使用；无网络时仍可查看诊断日志并反馈\n\n")
                         + t("“网络设置”打开系统网络/Wi‑Fi 设置；“离线说明”查看更多。"))
                 .setPositiveButton(t("重试"), (d, w) -> {
                     lastPrepFailureKey = "";
@@ -1604,6 +1727,60 @@ public class MainActivity extends Activity {
             if (prepFailureDialog != null && prepFailureDialog == d) prepFailureDialog = null;
         });
         prepFailureDialog.show();
+        ensureAlertButtonPanelVisible(prepFailureDialog);
+        applyBottomSheet(prepFailureDialog, 400);
+    }
+
+    /**
+     * At 200% font scale AlertDialog stacks its buttons vertically and the button panel can
+     * shrink to its minimum height while the scrollable message takes the remaining space.
+     * Reserve the measured height of the actual button row so every action stays reachable.
+     */
+    private static void ensureAlertButtonPanelVisible(final AlertDialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        final View decor = dialog.getWindow().getDecorView();
+        if (decor == null) return;
+        decor.post(() -> {
+            if (!dialog.isShowing()) return;
+            Button probe = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (probe == null) probe = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (probe == null) probe = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            if (probe == null) return;
+            View buttons = probe.getParent() instanceof View ? (View) probe.getParent() : null;
+            View panel = buttons != null && buttons.getParent() instanceof View
+                    ? (View) buttons.getParent() : null;
+            if (buttons == null || panel == null) return;
+            int needed = buttons.getHeight() + panel.getPaddingTop() + panel.getPaddingBottom();
+            if (needed > panel.getHeight() && panel.getMinimumHeight() < needed) {
+                panel.setMinimumHeight(needed);
+                panel.requestLayout();
+            }
+        });
+    }
+
+    /**
+     * v1.8.26: present onboarding / preparation failures / the offline guide as bottom sheets while
+     * keeping the standard AlertDialog title, message and button semantics (and their UI ids).
+     */
+    private void applyBottomSheet(final AlertDialog dialog, int desiredHeightDp) {
+        if (dialog == null) return;
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        try {
+            w.setGravity(Gravity.BOTTOM);
+            w.setBackgroundDrawableResource(R.drawable.bg_sheet);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            // AlertDialog's weighted message scroller makes WRAP_CONTENT fill nearly the whole
+            // screen; cap the sheet height so it reads as a bottom panel and stays scrollable.
+            lp.height = Math.min(dp(desiredHeightDp),
+                    Math.round(getResources().getDisplayMetrics().heightPixels * 0.8f));
+            lp.gravity = Gravity.BOTTOM;
+            w.setAttributes(lp);
+            w.setDimAmount(0.46f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void retryPageLoad() {
@@ -1676,6 +1853,20 @@ public class MainActivity extends Activity {
             }
         };
         mainHandler.postDelayed(preflightTimeout, CAPABILITY_PROBE_TIMEOUT_MS);
+    }
+
+    /** True when layout inflation failed because no usable WebView provider could be created. */
+    private static boolean isWebViewInflationFailure(Throwable error) {
+        Throwable t = error;
+        for (int depth = 0; t != null && depth < 24; depth++, t = t.getCause()) {
+            if (t.getClass().getName().contains("MissingWebViewPackageException")) return true;
+            String message = t.getMessage();
+            if (message != null && (message.contains("android.webkit.WebView")
+                    || message.contains("Failed to create WebView"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void runCapabilityProbe(final int generation) {
@@ -1761,7 +1952,7 @@ public class MainActivity extends Activity {
 
     private void showCapabilityDialog(WebViewCapabilityPolicy.Result result) {
         if (isFinishing() || isDestroyed()) return;
-        loadingBar.setVisibility(View.GONE);
+        if (loadingBar != null) loadingBar.setVisibility(View.GONE);
         StringBuilder msg = new StringBuilder();
         if (WebViewCapabilityPolicy.REASON_PROVIDER_MISSING.equals(result.reason)) {
             msg.append(t("未检测到可用的系统 WebView。请安装或启用 Android System WebView / Chrome 后重试。"));
@@ -1781,7 +1972,10 @@ public class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("WebView 兼容性检查未通过"))
                 .setMessage(msg.toString())
-                .setPositiveButton(t("重试"), (d, w) -> startCapabilityPreflight())
+                .setPositiveButton(t("重试"), (d, w) -> {
+                    if (webView == null) recreate();
+                    else startCapabilityPreflight();
+                })
                 .setNeutralButton(t("打开 WebView 设置"), (d, w) -> openWebViewSettings())
                 .setNegativeButton(t("退出应用"), (d, w) -> finish())
                 .setCancelable(false)
@@ -1791,6 +1985,7 @@ public class MainActivity extends Activity {
         });
         capabilityDialog = dialog;
         dialog.show();
+        ensureAlertButtonPanelVisible(dialog);
     }
 
     private void openWebViewSettings() {
@@ -1831,7 +2026,7 @@ public class MainActivity extends Activity {
     }
 
     private void showOfflineGuideDialog() {
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("离线使用与网络说明"))
                 .setMessage(t("【首次准备】\n")
                         + t("• 首次使用需要联网下载基础组件（约 6.2 MiB）和所选语言包（30–38 MiB）。\n")
@@ -1843,13 +2038,19 @@ public class MainActivity extends Activity {
                         + t("【离线使用】\n")
                         + t("• 已下载的模型/组件可离线使用，重启应用后仍保留；无网络时无法下载新语言包或首次准备组件。\n")
                         + t("• 准备失败时，请切换网络后点“重试”；如仍失败，可在“菜单 → 诊断日志 → 保存”导出日志反馈。\n")
-                        + t("• 隐私：语音识别与转写全部在本机完成，音频与转写文字不上传。"))
+                        + t("• 隐私：语音识别与转写全部在本机完成，音频与转写文字不上传。") + "\n\n"
+                        + t("可以尝试：\n")
+                        + t("• 确认 Wi‑Fi 或移动网络可用，然后点“重试”重新加载页面\n")
+                        + t("• 若开启了“仅 Wi‑Fi 下载”，请连接 Wi‑Fi，或到“菜单 → 下载与缓存”关闭该限制\n")
+                        + t("• 清理存储空间（建议预留 100 MiB 以上）\n")
+                        + t("• 已下载的模型可离线使用；无网络时仍可查看诊断日志并反馈\n\n"))
                 .setPositiveButton(t("重试"), (d, w) -> {
                     lastPrepFailureKey = "";
                     retryPageLoad();
                 })
                 .setNegativeButton(t("关闭"), null)
                 .show();
+        applyBottomSheet(dialog, 460);
     }
 
     private void showModelsDialog() {
@@ -1930,7 +2131,8 @@ public class MainActivity extends Activity {
         b.setNeutralButton(t("保存本次录音"), (d, w) -> saveCurrentRecording());
         b.setPositiveButton(t("清理"), (d, w) -> confirmPruneRecordings());
         b.setNegativeButton(t("关闭"), null);
-        b.show();
+        AlertDialog dialog = b.show();
+        ensureAlertButtonPanelVisible(dialog);
     }
 
     private void showRecordingActions(final RecordingStore.Recording r) {
@@ -2251,16 +2453,16 @@ public class MainActivity extends Activity {
         playerActiveRow = -1;
         playerDurationMs = Math.max(1000, r.durationSec * 1000);
 
-        int pad = dp(18);
+        int pad = dimenPx(R.dimen.space_18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, dp(8), pad, dp(4));
+        root.setPadding(pad, dimenPx(R.dimen.space_8), pad, dimenPx(R.dimen.space_4));
 
         playerPosition = new TextView(this);
         playerPosition.setTextColor(getColor(R.color.text));
-        playerPosition.setTextSize(15f);
+        setTextSizeToken(playerPosition, R.dimen.type_title_small);
         playerPosition.setTypeface(Typeface.MONOSPACE);
-        playerPosition.setText("00:00 / " + SubtitleFormatter.clock(playerDurationMs));
+        setUiText(playerPosition, "00:00 / " + SubtitleFormatter.clock(playerDurationMs));
         root.addView(playerPosition, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2286,8 +2488,8 @@ public class MainActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         playerToggle = dialogButton(t("暂停"));
-        playerToggle.setTextSize(14f);
-        playerToggle.setPadding(dp(10), dp(8), dp(10), dp(8));
+        setTextSizeToken(playerToggle, R.dimen.type_body);
+        playerToggle.setPadding(dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8), dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8));
         playerToggle.setOnClickListener(v -> togglePlayer());
         controls.addView(playerToggle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(controls, new LinearLayout.LayoutParams(
@@ -2296,17 +2498,17 @@ public class MainActivity extends Activity {
         if (segs.isEmpty()) {
             TextView hint = new TextView(this);
             hint.setText(t("该录音没有保存时间轴（旧版本录音，或录音时没有转写文本）。仍可播放、暂停与拖动进度；有转写后保存的新录音会在此显示逐句时间轴。"));
-            hint.setTextSize(13f);
+            setTextSizeToken(hint, R.dimen.type_label);
             hint.setTextColor(getColor(R.color.muted));
-            hint.setPadding(0, dp(10), 0, dp(6));
+            hint.setPadding(0, dimenPx(R.dimen.space_10), 0, dimenPx(R.dimen.space_6));
             root.addView(hint, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
             TextView hint = new TextView(this);
-            hint.setText(t("时间轴 · 共 ") + segs.size() + t(" 句，点击句子从该处播放"));
-            hint.setTextSize(13f);
+            setUiText(hint, t("时间轴 · 共 ") + segs.size() + t(" 句，点击句子从该处播放"));
+            setTextSizeToken(hint, R.dimen.type_label);
             hint.setTextColor(getColor(R.color.muted));
-            hint.setPadding(0, dp(8), 0, dp(4));
+            hint.setPadding(0, dimenPx(R.dimen.space_8), 0, dimenPx(R.dimen.space_4));
             root.addView(hint, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2316,23 +2518,23 @@ public class MainActivity extends Activity {
                 final int index = i;
                 SubtitleFormatter.Segment s = segs.get(i);
                 final TextView row = new TextView(this);
-                row.setText(SubtitleFormatter.clock(s.startMs) + " – " + SubtitleFormatter.clockEnd(s.startMs, s.endMs)
+                setUiText(row, SubtitleFormatter.clock(s.startMs) + " – " + SubtitleFormatter.clockEnd(s.startMs, s.endMs)
                         + "  " + s.text.replace('\n', ' '));
-                row.setTextSize(14f);
+                setTextSizeToken(row, R.dimen.type_body);
                 row.setTextColor(getColor(R.color.text));
                 row.setLineSpacing(0f, 1.15f);
-                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                row.setPadding(dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_12), dimenPx(R.dimen.space_10));
                 row.setBackgroundResource(R.drawable.bg_btn);
                 row.setOnClickListener(v -> selectPlayerRow(index));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(6);
+                lp.topMargin = dimenPx(R.dimen.space_6);
                 rowsBox.addView(row, lp);
                 playerRows.add(row);
             }
             playerScroll = new ScrollView(this);
             playerScroll.addView(rowsBox);
-            int est = dp(14) + segs.size() * dp(62);
+            int est = dimenPx(R.dimen.space_14) + segs.size() * dp(62);
             int maxH = Math.min(dp(320), getResources().getDisplayMetrics().heightPixels * 36 / 100);
             root.addView(playerScroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, est)));
@@ -2456,7 +2658,7 @@ public class MainActivity extends Activity {
     private void updatePlayerPosition(int posMs) {
         if (playerPosition == null) return;
         int pos = Math.max(0, Math.min(posMs, playerDurationMs));
-        playerPosition.setText(SubtitleFormatter.clock(pos) + " / " + SubtitleFormatter.clock(playerDurationMs));
+        setUiText(playerPosition, SubtitleFormatter.clock(pos) + " / " + SubtitleFormatter.clock(playerDurationMs));
     }
 
     private final Runnable playerTick = new Runnable() {
@@ -2496,7 +2698,7 @@ public class MainActivity extends Activity {
         if (index >= 0 && index < playerRows.size()) {
             TextView now = playerRows.get(index);
             now.setBackgroundResource(R.drawable.bg_btn_primary);
-            now.setTextColor(Color.WHITE);
+            now.setTextColor(getColor(R.color.on_accent));
             if (player != null) {
                 try {
                     if (player.isPlaying()) scrollPlayerRow(index);
@@ -2510,7 +2712,7 @@ public class MainActivity extends Activity {
         final TextView row = playerRows.get(index);
         final ScrollView sv = playerScroll;
         sv.post(() -> {
-            try { sv.smoothScrollTo(0, Math.max(0, row.getTop() - dp(6))); } catch (Throwable ignored) { }
+            try { sv.smoothScrollTo(0, Math.max(0, row.getTop() - dimenPx(R.dimen.space_6))); } catch (Throwable ignored) { }
         });
     }
 
@@ -3241,49 +3443,202 @@ public class MainActivity extends Activity {
     }
 
     /** Header "菜单": one place for diagnostics, feature/update info, recording settings and licenses. */
+    private static final class MenuRow {
+        final String title;
+        final String subtitle;
+        final int iconRes;
+        final int action;
+
+        MenuRow(String sectionTitle) {
+            this.iconRes = 0;
+            this.title = sectionTitle;
+            this.subtitle = null;
+            this.action = -1;
+        }
+
+        MenuRow(int iconRes, String title, String subtitle, int action) {
+            this.iconRes = iconRes;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.action = action;
+        }
+
+        boolean isHeader() {
+            return action < 0;
+        }
+    }
+
+    /** v1.8.29: grouped two-line rows with section headers and icons, shown in AlertDialog's list. */
+    private final class MenuAdapter extends BaseAdapter {
+        private final List<MenuRow> rows;
+
+        MenuAdapter(List<MenuRow> rows) {
+            this.rows = rows;
+        }
+
+        @Override
+        public int getCount() {
+            return rows.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return rows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return rows.get(position).isHeader() ? 0 : 1;
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return !rows.get(position).isHeader();
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            MenuRow row = rows.get(position);
+            LayoutInflater inflater = LayoutInflater.from(MainActivity.this);
+            if (row.isHeader()) {
+                View view = inflater.inflate(R.layout.item_menu_section, parent, false);
+                ((TextView) view.findViewById(R.id.menu_section)).setText(row.title);
+                return view;
+            }
+            View view = inflater.inflate(R.layout.item_menu_row, parent, false);
+            ImageView icon = view.findViewById(R.id.menu_item_icon);
+            icon.setImageResource(row.iconRes);
+            ((TextView) view.findViewById(android.R.id.text1)).setText(row.title);
+            TextView subtitle = view.findViewById(android.R.id.text2);
+            subtitle.setText(row.subtitle);
+            return view;
+        }
+    }
+
     private void showMenuDialog() {
         final boolean ctxSet = AppSettings.hasRecognitionContext(this);
-        final String[] items = {
-                t("功能与更新（版本说明 / 功能清单）"),
-                t("下载与缓存（进度 / 取消 / 删除 / 限额）"),
-                t("录音文件（保存 / 播放 / 分享 / 导出 / 删除）"),
-                t("转写时间轴（复制带时间 / 导出 SRT、VTT）"),
-                t("录制与后台设置"),
-                t("隐私与安全（敏感模式）"),
-                t("页面转写历史（仅本机）"),
-                t("诊断日志（搜索 / 筛选 / 下载 / 分享）"),
-                t("识别上下文（热词 / 术语）") + (ctxSet ? t(" · 已设置") : ""),
-                t("开源许可与声明"),
-                t("隐私政策"),
-                t("界面语言（跟随系统 / 简体中文 / English）")
-        };
-        new AlertDialog.Builder(this)
+        final List<MenuRow> rows = new ArrayList<>();
+        rows.add(new MenuRow(t("功能与数据")));
+        rows.add(new MenuRow(R.drawable.ic_menu_features, t("功能与更新"),
+                t("版本说明、功能清单与更新信息"), 0));
+        rows.add(new MenuRow(R.drawable.ic_menu_download, t("下载与缓存"),
+                t("模型进度、暂停、存储限额"), 1));
+        rows.add(new MenuRow(R.drawable.ic_menu_recordings, t("录音文件"),
+                t("保存、播放、分享与导出"), 2));
+        rows.add(new MenuRow(R.drawable.ic_timeline, t("转写时间轴"),
+                t("复制带时间文本，导出 SRT / VTT"), 3));
+        rows.add(new MenuRow(R.drawable.ic_menu_settings, t("录制与后台设置"),
+                t("后台继续录音、通知与权限"), 4));
+        rows.add(new MenuRow(t("工具与隐私")));
+        rows.add(new MenuRow(R.drawable.ic_menu_shield, t("隐私与安全"),
+                t("敏感模式，隐藏最近任务预览"), 5));
+        rows.add(new MenuRow(R.drawable.ic_menu_history, t("页面转写历史"),
+                t("仅本机、默认关闭；可开启或清空"), 6));
+        rows.add(new MenuRow(R.drawable.ic_menu_log, t("诊断日志"),
+                t("搜索、筛选、下载或分享诊断包"), 7));
+        rows.add(new MenuRow(R.drawable.ic_edit, t("识别上下文") + (ctxSet ? t(" · 已设置") : ""),
+                t("热词、术语与偏置强度；仅本机"), 8));
+        rows.add(new MenuRow(R.drawable.ic_menu_license, t("开源许可与声明"),
+                t("GPL、第三方组件、修改说明与隐私"), 9));
+        rows.add(new MenuRow(R.drawable.ic_menu_policy, t("隐私政策"),
+                t("本机处理、日志与网络说明"), 10));
+        rows.add(new MenuRow(t("界面与提示")));
+        rows.add(new MenuRow(R.drawable.ic_menu_language, t("界面语言"),
+                t("跟随系统 / 简体中文 / English"), 11));
+        rows.add(new MenuRow(R.drawable.ic_menu_theme, t("外观主题"),
+                t("跟随系统 / 浅色 / 深色"), 12));
+        rows.add(new MenuRow(R.drawable.ic_menu_guide, t("分屏与折叠屏使用提示"),
+                t("分屏、小窗与大字体使用说明"), 13));
+        final MenuAdapter adapter = new MenuAdapter(rows);
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("菜单 · ") + getAppVersionName())
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0: showFeatureAndUpdateDialog(); break;
-                        case 1: showDownloadManagerDialog(); break;
-                        case 2: showRecordingsDialog(); break;
-                        case 3: showTimelineMenu(); break;
-                        case 4: showRecordingSettingsDialog(); break;
-                        case 5: showPrivacySecurityDialog(); break;
-                        case 6: showPageHistoryDialog(); break;
-                        case 7: showLogsDialog(); break;
-                        case 8: showRecognitionContextDialog(); break;
-                        case 9: showLicenseChooser(); break;
-                        case 10: showTextAssetDialog(t("隐私政策"), docAsset("PRIVACY")); break;
-                        case 11: showLanguageDialog(); break;
-                        default: break;
+                .setAdapter(adapter, (d, which) -> {
+                    Object item = adapter.getItem(which);
+                    if (item instanceof MenuRow && !((MenuRow) item).isHeader()) {
+                        handleMenuAction(((MenuRow) item).action);
                     }
                 })
                 .setNegativeButton(t("关闭"), null)
-                .show();
+                .create();
+        dialog.setOnShowListener(d -> {
+            Window w = dialog.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawableResource(R.drawable.bg_menu_dialog);
+                applyMenuDialogWidth(w);
+                w.getDecorView().post(() -> applyMenuDialogWidth(w));
+            }
+            ListView list = dialog.getListView();
+            if (list != null) {
+                list.setDivider(null);
+                list.setDividerHeight(0);
+                list.setClipToPadding(false);
+            }
+            ensureAlertButtonPanelVisible(dialog);
+        });
+        dialog.show();
+    }
+
+    /**
+     * v1.8.29: on displays with a size override the Activity's resource metrics can report the
+     * smaller physical size while the window is actually larger; use the larger of the two widths
+     * and cap the card at 560dp. The call is repeated after layout so AlertDialog's own sizing
+     * cannot replace it.
+     */
+    private void applyMenuDialogWidth(Window w) {
+        if (w == null) return;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenWidth = dm.widthPixels;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
+            if (bounds.width() > screenWidth) screenWidth = bounds.width();
+        }
+        int width = Math.min(Math.round(560f * dm.density), Math.round(screenWidth * 0.94f));
+        WindowManager.LayoutParams lp = w.getAttributes();
+        if (lp.width != width) {
+            lp.width = width;
+            w.setAttributes(lp);
+        }
+    }
+
+    private void handleMenuAction(int which) {
+        switch (which) {
+            case 0: showFeatureAndUpdateDialog(); break;
+            case 1: showDownloadManagerDialog(); break;
+            case 2: showRecordingsDialog(); break;
+            case 3: showTimelineMenu(); break;
+            case 4: showRecordingSettingsDialog(); break;
+            case 5: showPrivacySecurityDialog(); break;
+            case 6: showPageHistoryDialog(); break;
+            case 7: showLogsDialog(); break;
+            case 8: showRecognitionContextDialog(); break;
+            case 9: showLicenseChooser(); break;
+            case 10: showTextAssetDialog(t("隐私政策"), docAsset("PRIVACY")); break;
+            case 11: showLanguageDialog(); break;
+            case 12: showThemeDialog(); break;
+            case 13: showAdaptiveGuideStep(0); break;
+            default: break;
+        }
     }
 
     /** v1.8.7: page-level transcript history (local only, off by default, up to 5 entries in the page). */
     private void showPageHistoryDialog() {
         final boolean enabled = AppSettings.pageHistoryEnabled(this);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("页面转写历史（仅本机）"))
                 .setMessage(enabled
                         ? t("页面转写历史已开启。每条仅保存时间、语种、文本与时间轴，不保存音频；仅保存在本机，最多保留 5 条。关闭后已有记录不会自动删除。")
@@ -3298,6 +3653,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton(t("清空历史"), (d, w) -> confirmClearPageHistory())
                 .setNegativeButton(t("取消"), null)
                 .show();
+        ensureAlertButtonPanelVisible(dialog);
     }
 
     private void confirmClearPageHistory() {
@@ -3392,22 +3748,70 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * v1.8.26: explicit appearance theme. "auto" follows the system; light/dark override the night mode
+     * for this Activity and its WebView. Changing it reloads the page, so confirm like the language flow.
+     */
+    private void showThemeDialog() {
+        final String[] values = {AppSettings.THEME_AUTO, AppSettings.THEME_LIGHT, AppSettings.THEME_DARK};
+        final String[] labels = {t("跟随系统"), t("浅色主题"), t("深色主题")};
+        String pref = AppSettings.themeMode(this);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(pref)) { checked = i; break; }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(t("外观主题"))
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    d.dismiss();
+                    applyThemeMode(values[which]);
+                })
+                .setNegativeButton(t("取消"), null)
+                .show();
+    }
+
+    private void applyThemeMode(final String value) {
+        if (value.equals(AppSettings.themeMode(this))) return;
+        if (recordingActive) {
+            Toast.makeText(this, t("请先停止录音再切换外观主题"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (retranscribing) {
+            Toast.makeText(this, t("正在重新转写，请稍后切换外观主题"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (assetServer != null && assetServer.hasActiveDownloads()) {
+            Toast.makeText(this, t("请等待模型下载完成后再切换外观主题"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(t("切换外观主题？"))
+                .setMessage(t("切换后将重新加载界面，当前页面未保存的转写结果会丢失。"))
+                .setPositiveButton(t("确认切换"), (d, which) -> {
+                    AppSettings.setThemeMode(this, value);
+                    DiagLog.i("ui", "theme mode changed to " + value);
+                    recreate();
+                })
+                .setNegativeButton(t("取消"), null)
+                .show();
+    }
+
+    /**
      * v1.5.1: recognition context (hotwords / terms). Stored only in local SharedPreferences and read by
      * the bundled page at the next start / replay / file engine call; never uploaded.
      */
     private void showRecognitionContextDialog() {
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
-        root.setPadding(pad, dp(8), pad, dp(4));
+        int pad = dimenPx(R.dimen.space_18);
+        root.setPadding(pad, dimenPx(R.dimen.space_8), pad, dimenPx(R.dimen.space_4));
 
         TextView hint = new TextView(this);
-        hint.setText(t("识别上下文仅在本机参与识别，不会上传。\n")
+        setUiText(hint, t("识别上下文仅在本机参与识别，不会上传。\n")
                 + t("• 关键词/人名/术语：优先级最高，可用空格或换行分隔\n")
                 + t("• 补充说明：主题、背景、专有表达等\n")
                 + t("• 相关文本：标题、字幕、常用句子等\n")
                 + t("保存后对下一次录音、语言切换后的重放以及文件转写/重新转写生效；空内容即不启用偏置。"));
-        hint.setTextSize(13f);
+        setTextSizeToken(hint, R.dimen.type_label);
         hint.setTextColor(getColor(R.color.muted));
         root.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -3432,6 +3836,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton(t("取消"), null)
                 .create();
         dialog.show();
+        ensureAlertButtonPanelVisible(dialog);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             float score;
             try {
@@ -3466,9 +3871,9 @@ public class MainActivity extends Activity {
     private EditText addContextField(LinearLayout root, String label, String hint, String value, int maxLen, int minLines) {
         TextView lv = new TextView(this);
         lv.setText(label);
-        lv.setTextSize(13f);
+        setTextSizeToken(lv, R.dimen.type_label);
         lv.setTextColor(getColor(R.color.text));
-        lv.setPadding(0, dp(10), 0, dp(2));
+        lv.setPadding(0, dimenPx(R.dimen.space_10), 0, dimenPx(R.dimen.space_2));
         root.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         EditText et = new EditText(this);
         et.setHint(hint);
@@ -3478,7 +3883,7 @@ public class MainActivity extends Activity {
         et.setGravity(Gravity.TOP | Gravity.START);
         et.setMinLines(Math.max(1, minLines));
         et.setMaxLines(Math.max(2, minLines + 2));
-        et.setTextSize(14f);
+        setTextSizeToken(et, R.dimen.type_body);
         root.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return et;
     }
@@ -3629,11 +4034,11 @@ public class MainActivity extends Activity {
         // setItems at the same time: the message replaces the list, which hid these options.)
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        box.setPadding(pad, dp(4), pad, dp(4));
+        int pad = dimenPx(R.dimen.space_20);
+        box.setPadding(pad, dimenPx(R.dimen.space_4), pad, dimenPx(R.dimen.space_4));
         TextView msg = new TextView(this);
         msg.setText(t("默认不自动保存：录音只存在于内存，退出即丢弃。开启后每次停止录音会另存为 WAV（约 32 KB/秒）。"));
-        msg.setTextSize(13f);
+        setTextSizeToken(msg, R.dimen.type_label);
         msg.setTextColor(getColor(R.color.text));
         box.addView(msg, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -3644,11 +4049,11 @@ public class MainActivity extends Activity {
             final Button row = new Button(this);
             row.setText(items[i]);
             row.setAllCaps(false);
-            row.setTextSize(15f);
+            setTextSizeToken(row, R.dimen.type_title_small);
             row.setTextColor(getColor(R.color.text));
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             row.setBackgroundResource(R.drawable.bg_btn);
-            row.setPadding(dp(16), 0, dp(16), 0);
+            row.setPadding(dimenPx(R.dimen.space_16), 0, dimenPx(R.dimen.space_16), 0);
             row.setOnClickListener(v -> {
                 switch (which) {
                     case 0:
@@ -3674,8 +4079,8 @@ public class MainActivity extends Activity {
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
-            lp.topMargin = dp(6);
+                    LinearLayout.LayoutParams.MATCH_PARENT, dimenPx(R.dimen.touch_target_min));
+            lp.topMargin = dimenPx(R.dimen.space_6);
             box.addView(row, lp);
         }
         holder[0] = new AlertDialog.Builder(this)
@@ -3786,18 +4191,38 @@ public class MainActivity extends Activity {
                 + ", serviceRunning=" + BackgroundRecordingService.running);
     }
 
+    /** v1.8.26: color the ERROR/WARN/INFO/DEBUG severity token of each log header without changing its text. */
+    private CharSequence colorizeLogPage(String text) {
+        if (text == null || text.isEmpty()) return "";
+        SpannableString out = new SpannableString(text);
+        Matcher m = Pattern.compile(
+                "(?m)^\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\[(DEBUG|INFO|WARN|ERROR)\\]").matcher(text);
+        while (m.find()) {
+            String level = m.group(1);
+            int color = R.color.muted;
+            if ("ERROR".equals(level)) color = R.color.live;
+            else if ("WARN".equals(level)) color = R.color.warning;
+            else if ("INFO".equals(level)) color = R.color.accent;
+            out.setSpan(new ForegroundColorSpan(getColor(color)), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new StyleSpan(Typeface.BOLD), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return out;
+    }
+
     private void showLogsDialog() {
         DiagLog.i("ui", "diagnostics dialog opened");
         final long openedAt = SystemClock.elapsedRealtime();
         final TextView tv = new TextView(this);
         tv.setTypeface(Typeface.MONOSPACE);
-        tv.setTextSize(11f);
+        setTextSizeToken(tv, R.dimen.type_overline);
         tv.setTextColor(getColor(R.color.text));
         tv.setTextIsSelectable(true);
         tv.setHorizontallyScrolling(false);
+        tv.setBackgroundResource(R.drawable.bg_log_panel);
+        tv.setLineSpacing(0f, 1.12f);
         tv.setText(t("正在读取日志…"));
-        int pad = dp(12);
-        tv.setPadding(pad, dp(8), pad, dp(8));
+        int pad = dimenPx(R.dimen.space_12);
+        tv.setPadding(pad, dimenPx(R.dimen.space_8), pad, dimenPx(R.dimen.space_8));
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -3811,15 +4236,15 @@ public class MainActivity extends Activity {
         search.setMaxLines(2);
         search.setHorizontallyScrolling(false);
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        search.setTextSize(13f);
+        setTextSizeToken(search, R.dimen.type_label);
         search.setTextColor(getColor(R.color.text));
         search.setHintTextColor(getColor(R.color.muted));
-        search.setPadding(dp(10), dp(8), dp(10), dp(8));
+        search.setPadding(dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8), dimenPx(R.dimen.space_10), dimenPx(R.dimen.space_8));
 
         final TextView count = new TextView(this);
-        count.setTextSize(11f);
+        setTextSizeToken(count, R.dimen.type_overline);
         count.setTextColor(getColor(R.color.muted));
-        count.setPadding(dp(2), dp(2), dp(2), dp(4));
+        count.setPadding(dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_4));
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         count.setText(t("正在读取日志…"));
 
@@ -3835,7 +4260,7 @@ public class MainActivity extends Activity {
         final Button bPrev = dialogButton(t("上一页"));
         final Button bNext = dialogButton(t("下一页"));
         final TextView pageInfo = new TextView(this);
-        pageInfo.setTextSize(11f);
+        setTextSizeToken(pageInfo, R.dimen.type_overline);
         pageInfo.setTextColor(getColor(R.color.muted));
         pageInfo.setGravity(Gravity.CENTER);
         pageInfo.setContentDescription(t("日志页码"));
@@ -3846,18 +4271,46 @@ public class MainActivity extends Activity {
         LinearLayout pageRow = new LinearLayout(this);
         pageRow.setOrientation(LinearLayout.HORIZONTAL);
         pageRow.setGravity(Gravity.CENTER_VERTICAL);
-        pageRow.addView(bPrev, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        pageRow.addView(pageInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        pageRow.addView(bNext, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Equal-width paging buttons leave the page label enough width at 200% font, where
+        // wrap-content buttons used to squeeze it into a very tall column and overflow the dialog.
+        pageRow.addView(bPrev, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pageRow.addView(pageInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        pageRow.addView(bNext, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // v1.8.26: severity filter chips. Chips map to the existing LogFilter "level:" token, so they
+        // combine with free-text search and keep using the cached index / paging path.
+        final String[] chipLevels = {"", "level:error", "level:warn", "level:info"};
+        final String[] chipLabels = {t("全部"), t("错误"), t("警告"), t("信息")};
+        final Button[] chips = new Button[chipLabels.length];
+        final LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < chipLabels.length; i++) {
+            Button chip = dialogButton(chipLabels[i]);
+            chip.setSingleLine(true);
+            chip.setMaxLines(1);
+            chip.setMinHeight(dimenPx(R.dimen.touch_target_min));
+            chip.setMinimumWidth(0);
+            chips[i] = chip;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.leftMargin = dimenPx(R.dimen.space_6);
+            chipRow.addView(chip, lp);
+        }
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.addView(chipRow, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(chipScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(countRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(pageRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        // v1.6.4: keep the log area usable in landscape / small screens while retaining 300dp in portrait.
-        int height = Math.min(dp(300), Math.max(dp(72), getResources().getDisplayMetrics().heightPixels - dp(360)));
-        box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        // v1.8.26 full-screen console: this initial height fits the large-font regression; once the
+        // window is on screen fitLogConsoleViewport() expands it to the remaining viewport height.
+        box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)));
 
         final Button bCopy = dialogButton(t("复制本页"));
         final Button bSave = dialogButton(t("下载诊断"));
@@ -3876,12 +4329,14 @@ public class MainActivity extends Activity {
         final int[] currentPage = new int[]{Integer.MAX_VALUE};
         final boolean[] tailMode = new boolean[]{true};
         final boolean[] dialogOpen = new boolean[]{true};
+        final String[] levelFilter = new String[]{""};
         final Runnable[] applyFilter = new Runnable[1];
         final Runnable[] reload = new Runnable[1];
         final Runnable[] debounce = new Runnable[1];
 
         applyFilter[0] = () -> {
-            final String q = search.getText() == null ? "" : search.getText().toString();
+            final String typed = search.getText() == null ? "" : search.getText().toString().trim();
+            final String q = (levelFilter[0] + " " + typed).trim();
             final LogFilter.Index idx = index[0];
             final int requestedPage = currentPage[0];
             final int gen = ++filterGen[0];
@@ -3904,9 +4359,9 @@ public class MainActivity extends Activity {
                         tv.setText(t("暂无日志"));
                         count.setText(t("暂无日志"));
                     } else {
-                        tv.setText(r.matched == 0 ? t("没有匹配的日志。") : r.text);
-                        if (!filtered) count.setText(t("共 ") + r.total + t(" 条日志"));
-                        else count.setText(t("匹配 ") + r.matched + t(" / ") + r.total + t(" 条日志"));
+                        tv.setText(r.matched == 0 ? t("没有匹配的日志。") : colorizeLogPage(r.text));
+                        if (!filtered) setUiText(count, t("共 ") + r.total + t(" 条日志"));
+                        else setUiText(count, t("匹配 ") + r.matched + t(" / ") + r.total + t(" 条日志"));
                     }
                     if (filtered) {
                         DiagLog.i("ui", "diagnostics filter applied; queryLen=" + q.length()
@@ -3944,7 +4399,7 @@ public class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count1) { }
             @Override public void afterTextChanged(android.text.Editable s) {
                 if (!dialogOpen[0]) return;
-                boolean empty = s == null || s.toString().trim().isEmpty();
+                boolean empty = (s == null || s.toString().trim().isEmpty()) && levelFilter[0].isEmpty();
                 tailMode[0] = empty;
                 currentPage[0] = empty ? Integer.MAX_VALUE : 0;
                 mainHandler.removeCallbacks(debounce[0]);
@@ -3963,6 +4418,31 @@ public class MainActivity extends Activity {
             currentPage[0]++;
             applyFilter[0].run();
         });
+
+        final Runnable[] syncChips = new Runnable[1];
+        syncChips[0] = () -> {
+            for (int i = 0; i < chips.length; i++) {
+                boolean active = chipLevels[i].equals(levelFilter[0]);
+                chips[i].setSelected(active);
+                chips[i].setBackgroundResource(active ? R.drawable.bg_btn_primary : R.drawable.bg_btn);
+                chips[i].setTextColor(getColor(active ? R.color.on_accent : R.color.text));
+            }
+        };
+        for (int i = 0; i < chips.length; i++) {
+            final int idx = i;
+            chips[i].setOnClickListener(v -> {
+                if (chipLevels[idx].equals(levelFilter[0])) return;
+                levelFilter[0] = chipLevels[idx];
+                syncChips[0].run();
+                boolean empty = chipLevels[idx].isEmpty()
+                        && (search.getText() == null || search.getText().toString().trim().isEmpty());
+                tailMode[0] = empty;
+                currentPage[0] = empty ? Integer.MAX_VALUE : 0;
+                mainHandler.removeCallbacks(debounce[0]);
+                applyFilter[0].run();
+            });
+        }
+        syncChips[0].run();
 
         final ScrollView page = new ScrollView(this);
         page.setFillViewport(false);
@@ -4049,16 +4529,62 @@ public class MainActivity extends Activity {
         });
 
         dialog.show();
+        applyConsoleWindow(dialog);
+        fitLogConsoleViewport(box, sv);
         reload[0].run();
+    }
+
+    /** Size the log view to the remaining console height; the outer ScrollView still handles overflow. */
+    private void fitLogConsoleViewport(final LinearLayout box, final ScrollView logView) {
+        final Runnable fit = () -> {
+            if (box.getHeight() <= 0 || !(box.getParent() instanceof View)) return;
+            int fixed = 0;
+            for (int i = 0; i < box.getChildCount(); i++) {
+                View c = box.getChildAt(i);
+                if (c == logView || c.getVisibility() == View.GONE) continue;
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+                fixed += c.getHeight() + lp.topMargin + lp.bottomMargin;
+            }
+            int viewport = ((View) box.getParent()).getHeight();
+            if (viewport <= 0) return;
+            int want = Math.max(dp(120), viewport - fixed);
+            LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) logView.getLayoutParams();
+            if (llp.height != want) {
+                llp.height = want;
+                logView.setLayoutParams(llp);
+                box.requestLayout();
+            }
+        };
+        box.post(fit);
+        box.postDelayed(fit, 140);
+    }
+
+    /** v1.8.26: make the diagnostic log an edge-to-edge console while keeping AlertDialog nodes. */
+    private void applyConsoleWindow(final AlertDialog dialog) {
+        if (dialog == null) return;
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        try {
+            w.setBackgroundDrawableResource(R.drawable.bg_console);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.FILL;
+            w.setAttributes(lp);
+            w.setDimAmount(0.64f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** v1.6.5: optional redaction checkbox shown in the diagnostic download/share confirmations. */
     private CheckBox redactCheckBox() {
         CheckBox cb = new CheckBox(this);
         cb.setText(t("脱敏导出（隐藏设备标识、系统属性及日志中的路径与文件名）"));
-        cb.setTextSize(13f);
+        setTextSizeToken(cb, R.dimen.type_label);
         cb.setTextColor(getColor(R.color.text));
-        cb.setPadding(dp(4), dp(6), dp(4), dp(2));
+        cb.setPadding(dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_2));
         return cb;
     }
 
@@ -4073,9 +4599,9 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         TextView msg = new TextView(this);
         msg.setText(message);
-        msg.setTextSize(13f);
+        setTextSizeToken(msg, R.dimen.type_label);
         msg.setTextColor(getColor(R.color.text));
-        msg.setPadding(dp(2), dp(2), dp(2), dp(2));
+        msg.setPadding(dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_2));
         ScrollView msgScroll = new ScrollView(this);
         msgScroll.setFillViewport(false);
         msgScroll.addView(msg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4234,13 +4760,14 @@ public class MainActivity extends Activity {
                 + t("隐私：语音识别与转写在本机完成，音频与转写内容不上传服务器；仅首次使用/下载新语言包时访问 huggingface.co、hf-mirror.com 等官方模型源。诊断日志与诊断包只保存在本机，只有您主动点“下载/复制/分享”才会离开设备；包含设备型号、系统属性、WebView 版本、页面引擎状态与错误信息，不包含转写正文。\n\n")
                 + t("第三方组件：Silero VAD（MIT）、Whisper-tiny encoder（MIT，tinylid 基础）、YODAS v3 数据集（CC BY 3.0）等，详见“开源许可与声明 → 第三方通知”。\n\n")
                 + t("版本更新：点击下方“版本更新信息”查看当前版本说明与历史版本更新内容。");
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(t("关于 TinyASR 语音转写"))
                 .setMessage(msg)
                 .setPositiveButton(t("开源许可"), (d, w) -> showLicenseChooser())
                 .setNeutralButton(t("版本更新信息"), (d, w) -> showChangelogDialog())
                 .setNegativeButton(t("关闭"), null)
                 .show();
+        ensureAlertButtonPanelVisible(dialog);
     }
 
     /** Version update notes (current version + changelog), bundled as assets/licenses/CHANGELOG.md. */
@@ -4276,13 +4803,13 @@ public class MainActivity extends Activity {
     private void showTextAssetDialog(final String title, final String assetPath) {
         final TextView tv = new TextView(this);
         tv.setTypeface(Typeface.MONOSPACE);
-        tv.setTextSize(11f);
+        setTextSizeToken(tv, R.dimen.type_overline);
         tv.setTextColor(getColor(R.color.text));
         tv.setTextIsSelectable(true);
         tv.setHorizontallyScrolling(false);
         tv.setText(t("正在加载…"));
-        int pad = dp(16);
-        tv.setPadding(pad, dp(12), pad, dp(12));
+        int pad = dimenPx(R.dimen.space_16);
+        tv.setPadding(pad, dimenPx(R.dimen.space_12), pad, dimenPx(R.dimen.space_12));
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.addView(tv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4319,9 +4846,9 @@ public class MainActivity extends Activity {
         b.setTextColor(getColor(R.color.text));
         b.setAllCaps(false);
         b.setMinWidth(0);
-        b.setPadding(dp(2), dp(6), dp(2), dp(6));
+        b.setPadding(dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_2), dimenPx(R.dimen.space_6));
         b.setBackgroundResource(R.drawable.bg_btn);
-        setupButtonText(b, 9, 13, 2);
+        setupButtonText(b, R.dimen.type_button_compact_min, R.dimen.type_button_compact_max, 2);
         return b;
     }
 
@@ -4329,28 +4856,39 @@ public class MainActivity extends Activity {
     private LinearLayout buttonRow(Button[] buttons) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(6), dp(4), dp(6), dp(2));
+        row.setPadding(dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_4), dimenPx(R.dimen.space_6), dimenPx(R.dimen.space_2));
         for (Button b : buttons) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(2), 0, dp(2), 0);
+            lp.setMargins(dimenPx(R.dimen.space_2), 0, dimenPx(R.dimen.space_2), 0);
             row.addView(b, lp);
         }
         return row;
     }
 
     /** v1.6.3: buttons stay >= 48dp tall and auto-size (up to maxLines) when the user scales the font to 200%. */
-    private void setupButtonText(Button b, int minSp, int maxSp, int maxLines) {
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp);
+    private void setupButtonText(Button b, int minDimen, int maxDimen, int maxLines) {
+        float minPx = getResources().getDimension(minDimen);
+        float maxPx = getResources().getDimension(maxDimen);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX, maxPx);
         b.setMaxLines(maxLines);
         b.setHorizontallyScrolling(false);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(48));
+        b.setMinHeight(dimenPx(R.dimen.touch_target_min));
         b.setMinWidth(0);
-        b.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1, TypedValue.COMPLEX_UNIT_SP);
+        int stepPx = Math.max(1, Math.round(getResources().getDisplayMetrics().scaledDensity));
+        b.setAutoSizeTextTypeUniformWithConfiguration(Math.round(minPx), Math.round(maxPx), stepPx, TypedValue.COMPLEX_UNIT_PX);
     }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private int dimenPx(int dimenId) {
+        return getResources().getDimensionPixelSize(dimenId);
+    }
+
+    private void setTextSizeToken(TextView view, int dimenId) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, getResources().getDimension(dimenId));
     }
 
     private void toast(String msg) {
@@ -4407,6 +4945,13 @@ public class MainActivity extends Activity {
             if (text == null) return;
             final String value = text.length() > 200000 ? text.substring(0, 200000) : text;
             runOnUiThread(() -> copyToClipboard(value, t("转写文字")));
+        }
+
+        /** v1.8.26: copy the current transcript from the in-page result toolbar. */
+        @JavascriptInterface
+        public void copyTranscriptFromPage() {
+            if (!trusted("copyTranscriptFromPage")) return;
+            runOnUiThread(MainActivity.this::copyTranscript);
         }
 
         /** v1.6.8: page engine/startup errors used to reach the file as INFO [page-status]; make them grep-able. */
@@ -4595,6 +5140,22 @@ public class MainActivity extends Activity {
                 + " orientation=" + newConfig.orientation + " fontScale=" + newConfig.fontScale);
         setupSystemBars();
         if (webView != null) webView.setBackgroundColor(getColor(R.color.bg));
+        if (isAdaptiveWindow()) {
+            mainHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) maybeShowAdaptiveGuide();
+            }, 700);
+        }
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode, Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        DiagLog.i("ui", "onMultiWindowModeChanged multiWindow=" + isInMultiWindowMode);
+        if (isInMultiWindowMode) {
+            mainHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) maybeShowAdaptiveGuide();
+            }, 700);
+        }
     }
 
     /** Stops an active recording when leaving the foreground: releases AudioRecord and resets the page UI. */

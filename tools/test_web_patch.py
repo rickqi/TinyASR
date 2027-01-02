@@ -92,6 +92,15 @@ REQUIRED_MARKERS = [
     'id="charCount"',
     'id="save" hidden style="display:none"',
     '#save { display: none !important; }',
+    # v1.8.26 quiet voice workspace: top pills, radial recorder, overflow menu, result toolbar
+    'topRow.id = "tinyasrTopRow"',
+    'stage.id = "recStage"',
+    'id="recRingFill"',
+    'moreClear.id = "moreClear"',
+    'copyBtn.id = "transcriptCopy"',
+    'tinyasrAndroid.copyTranscriptFromPage',
+    'copyBtn.classList.add("copied")',
+    'window.showLid = function',
 ]
 FORBIDDEN_MARKERS = [
     # untouched upstream English UI strings / dead download button label
@@ -227,7 +236,7 @@ def check_i18n(root, check):
 
 
 def check_web_generator_contract(root, check):
-    """v1.8.6: named patch hooks and the English i18n mapping schema are contract-checked."""
+    """v1.8.6/v1.8.19: named hooks, English mapping schema and exact occurrence counts are contract-checked."""
     path = os.path.join(root, "tools", "prepare_web_assets.py")
     spec = importlib.util.spec_from_file_location("tinyasr_web_assets_contract", path)
     if spec is None or spec.loader is None:
@@ -239,12 +248,39 @@ def check_web_generator_contract(root, check):
     check("web patch hooks are unique (71 named hooks)",
           len(hooks) == 71 and len(set(hooks)) == 71,
           "count=%d unique=%d" % (len(hooks), len(set(hooks))))
+    pairs = None
     try:
         pairs = mod.load_web_i18n_pairs()
-        check("web i18n mapping schema valid (101 [zh,en] pairs)", len(pairs) == 101,
+        check("web i18n mapping schema valid (103 [zh,en] pairs)", len(pairs) == 103,
               "count=%d" % len(pairs))
     except SystemExit as e:
-        check("web i18n mapping schema valid (101 [zh,en] pairs)", False, str(e)[:200])
+        check("web i18n mapping schema valid (103 [zh,en] pairs)", False, str(e)[:200])
+    counts = None
+    if pairs is not None:
+        try:
+            counts = mod.load_web_i18n_occurrence_counts()
+            known = {old for old, _ in pairs}
+            check("web i18n exact occurrence counts valid (8 multi-match; others exactly once)",
+                  len(counts) == 8 and all(old in known for old in counts)
+                  and all(isinstance(v, int) and not isinstance(v, bool) and v >= 2
+                          for v in counts.values()),
+                  "multi=%d" % len(counts))
+        except SystemExit as e:
+            check("web i18n exact occurrence counts valid (8 multi-match; others exactly once)",
+                  False, str(e)[:200])
+    if pairs is not None and counts is not None:
+        try:
+            page_path = os.path.join(root, "app", "src", "main", "assets", "web", "index.html")
+            page = open(page_path, encoding="utf-8").read()
+            try:
+                mod.make_english_page(page + "\nTinyASR 离线语音转写")
+                check("web i18n count guard rejects a duplicated source", False, "no SystemExit")
+            except SystemExit as e:
+                message = str(e)
+                check("web i18n count guard rejects a duplicated source",
+                      "expected 2 occurrence(s), found 3" in message, message[:160])
+        except OSError as e:
+            check("web i18n count guard rejects a duplicated source", False, str(e)[:200])
 
 
 def sha256(path):

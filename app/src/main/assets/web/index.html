@@ -114,6 +114,229 @@ main > h1, main > .sub { display: none; }
 #tinyasrHistory .th-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; max-height: 8.4em; overflow: hidden; }
 #tinyasrHistory .th-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #tinyasrHistory .th-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 10px; }
+
+/* ---- v1.8.14 empty-state illustration and small motion ---- */
+#out > .empty { display: flex; flex-direction: column; align-items: center; justify-content: center;
+                gap: 12px; padding: 16px 10px; text-align: center; color: var(--muted);
+                font-size: 14px; line-height: 1.6; }
+#out > .empty::before { content: ""; display: block; width: 88px; height: 88px; flex: none;
+                        border: 1px solid var(--line); border-radius: 26px;
+                        background: var(--surface) url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY2ZmRlIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMjQiIHk9IjkiIHdpZHRoPSIxNiIgaGVpZ2h0PSIyOCIgcng9IjgiLz48cGF0aCBkPSJNMTUgMjlhMTcgMTcgMCAwIDAgMzQgMCIvPjxwYXRoIGQ9Ik0zMiA0NnY5TTI0IDU1aDE2Ii8+PHBhdGggZD0iTTggMjN2OE00IDI2djJNNTYgMjN2OE02MCAyNnYyIi8+PC9zdmc+") center/54px 54px no-repeat;
+                        box-shadow: 0 10px 24px rgba(47, 111, 222, .10);
+                        animation: tinyasrEmptyIn .32s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes tinyasrEmptyIn { from { opacity: 0; transform: translateY(6px) scale(.96); }
+                            to { opacity: 1; transform: none; } }
+@media (prefers-color-scheme: dark) {
+  #out > .empty::before { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNmI5Y2YwIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMjQiIHk9IjkiIHdpZHRoPSIxNiIgaGVpZ2h0PSIyOCIgcng9IjgiLz48cGF0aCBkPSJNMTUgMjlhMTcgMTcgMCAwIDAgMzQgMCIvPjxwYXRoIGQ9Ik0zMiA0NnY5TTI0IDU1aDE2Ii8+PHBhdGggZD0iTTggMjN2OE00IDI2djJNNTYgMjN2OE02MCAyNnYyIi8+PC9zdmc+"); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #out > .empty::before { animation: none; }
+  #recState.on .dot, #out .tl-live .tl-caret { animation: none; }
+  #recLevel > i, #out .tl-seg { transition: none; }
+}
+/* ---- v1.8.26 quiet voice workspace: top pills, radial recorder, result canvas, floating dock tokens ---- */
+:root {
+  color-scheme: light;
+  --bg: #F4F7FB; --surface: #FFFFFF; --surface-soft: #EDF2FA;
+  --text: #0F172A; --muted: #5A6A80; --faint: #92A1B6; --line: #E2E8F0;
+  --accent: #2864D2; --accent-soft: #E8F0FE; --accent-ink: #FFFFFF;
+  --live: #C93644; --live-soft: #FDECEF; --live-ink: #FFFFFF;
+  --success: #1B8F60; --success-soft: #E4F5EC; --hl: #FFF3C4;
+  --shadow-card: 0 10px 30px rgba(15, 23, 42, .06), 0 1px 2px rgba(15, 23, 42, .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #080D17; --surface: #111A2B; --surface-soft: #17233A;
+    --text: #F1F5FB; --muted: #9AA9C0; --faint: #6F7F98; --line: #26344B;
+    --accent: #6B9CFF; --accent-soft: #162A4D; --accent-ink: #07101F;
+    --live: #FF7A87; --live-soft: #351A22; --live-ink: #1C0A0E;
+    --success: #63E6A6; --success-soft: #123126; --hl: #3D3418;
+    --shadow-card: 0 14px 34px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
+  }
+}
+body { background: var(--bg); }
+main { padding: 10px 14px 28px !important; }
+button:focus-visible, select:focus-visible, label.file:focus-within, #lid:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+#tinyasrTopRow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0 0 10px; }
+#tinyasrTopRow #model, #tinyasrTopRow #lang {
+  flex: 1 1 100%; width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 8px 36px 8px 16px;
+  border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface); color: var(--text);
+  font-size: 14px; font-weight: 600; line-height: 1.35; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%235A6A80' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 15px center; background-size: 12px 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+@media (prefers-color-scheme: dark) {
+  #tinyasrTopRow #model, #tinyasrTopRow #lang {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%239AA9C0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    box-shadow: none;
+  }
+}
+#tinyasrTopRow #model[hidden], #tinyasrTopRow #lang[hidden] { display: none !important; }
+#tinyasrTopRow #status {
+  flex: 1 1 100%; display: flex; align-items: center; min-width: 0; min-height: 38px; margin: 0; padding: 8px 14px;
+  border: 0; border-radius: 18px; background: var(--surface-soft); color: var(--muted);
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+#tinyasrTopRow #status:empty { display: none !important; }
+#recStage {
+  position: relative; margin: 0 0 12px; padding: 14px; border: 1px solid transparent;
+  border-radius: 28px; background: var(--surface); box-shadow: var(--shadow-card);
+}
+@media (prefers-color-scheme: dark) { #recStage { border-color: var(--line); } }
+#recState {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7em;
+  width: 100%; min-height: 0; margin: 0 auto 10px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 14px;
+}
+#recRingWrap { position: relative; display: grid; place-items: center; width: calc(140px * var(--rec-scale, 1)); max-width: 100%; aspect-ratio: 1 / 1; flex: none; }
+#recRingWrap::before {
+  content: ""; position: absolute; inset: calc(14px * var(--rec-scale, 1)); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, var(--surface-soft) 0%, transparent 72%); opacity: .85;
+}
+#recRing { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+#recRing .ring-track { fill: none; stroke: var(--surface-soft); stroke-width: 5; }
+#recRing .ring-fill {
+  fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round;
+  stroke-dasharray: 276.46; stroke-dashoffset: 276.46;
+  transition: stroke-dashoffset .16s linear, stroke .2s ease;
+}
+#recCore {
+  position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: calc(6px * var(--rec-scale, 1)); max-width: 100%; padding: 0 calc(7px * var(--rec-scale, 1)); text-align: center;
+}
+#recState .dot {
+  width: .72em; height: .72em; border-radius: 50%; flex: none; background: var(--accent);
+  box-shadow: 0 0 0 .36em var(--accent-soft); transition: background .2s ease, box-shadow .2s ease;
+}
+#recCaption { font-size: .86em; font-weight: 600; line-height: 1.25; letter-spacing: .03em; color: var(--muted); }
+#recCaption .cap-live { display: none; }
+#recState.on #recCaption .cap-idle { display: none; }
+#recState.on #recCaption .cap-live { display: inline; color: var(--live); }
+#recTime {
+  min-width: 0; font-size: 1.9em; font-weight: 700; line-height: 1.1; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap;
+}
+#recState.on .dot { background: var(--live); box-shadow: 0 0 0 .36em var(--live-soft); animation: tinyasrPulse 1.2s ease-in-out infinite; }
+#recState.on #recRing .ring-fill { stroke: var(--live); }
+#recState.on #recTime { color: var(--live); }
+#recLevel { width: calc(64px * var(--rec-scale, 1)); height: 4px; border-radius: 999px; background: var(--surface-soft); overflow: hidden; flex: none; opacity: 0; transition: opacity .2s ease; }
+#recState.on #recLevel { opacity: 1; }
+#recLevel > i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--live); transition: width .12s linear; }
+.bar { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 10px !important; margin: 0 !important; align-items: stretch !important; }
+.bar > #mic {
+  grid-column: 1 / -1; width: 100%; min-height: 56px !important; padding: 12px 18px !important;
+  border: 0 !important; border-radius: 999px !important; background: var(--accent) !important; color: var(--accent-ink) !important;
+  font-size: 17px !important; font-weight: 700 !important; line-height: 1.25; letter-spacing: .01em;
+  box-shadow: 0 10px 24px rgba(47, 111, 222, .24), 0 2px 4px rgba(15, 23, 42, .08);
+  transition: transform .15s ease, box-shadow .2s ease, background .2s ease;
+}
+#mic:disabled { opacity: .48; box-shadow: none; }
+#mic:active:not(:disabled) { transform: scale(.985); }
+#mic.on {
+  background: var(--live) !important; border-color: var(--live) !important; color: var(--live-ink) !important;
+  box-shadow: 0 10px 24px rgba(201, 54, 68, .24), 0 2px 4px rgba(15, 23, 42, .08);
+}
+.bar > #filebtn, .bar > #moreBtn {
+  display: flex !important; align-items: center; justify-content: center; gap: 5px; width: 100%;
+  min-height: 48px; margin: 0; padding: 10px 8px; border: 0 !important; border-radius: 999px !important;
+  background: var(--surface-soft) !important; color: var(--text) !important; font-size: 13px !important; font-weight: 600 !important;
+  line-height: 1.3; text-align: center; white-space: normal; overflow-wrap: anywhere;
+  transition: transform .15s ease, background .2s ease;
+}
+.bar > #filebtn { grid-column: 1 / 2; }
+.bar > #moreBtn { grid-column: 2 / 3; }
+.bar > #filebtn:active, .bar > #moreBtn:active { transform: scale(.985); }
+.bar > #clear { display: none !important; }
+#save { display: none !important; }
+.btn-ico { width: 16px; height: 16px; flex: none; }
+#tinyasrMoreMenu {
+  display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 6px;
+  border: 1px solid transparent; border-radius: 18px; background: var(--surface-soft);
+  animation: tinyasrMenuIn .18s ease-out both;
+}
+#tinyasrMoreMenu[hidden] { display: none !important; }
+#tinyasrMoreMenu .more-item {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin: 0;
+  padding: 10px 12px; border: 0; border-radius: 14px; background: transparent; color: var(--live);
+  font-size: 14px; font-weight: 600; line-height: 1.35; text-align: left;
+}
+#tinyasrMoreMenu .more-item:hover, #tinyasrMoreMenu .more-item:focus-visible { background: var(--surface); }
+#tinyasrMoreMenu .more-item:disabled { opacity: .42; cursor: default; }
+@keyframes tinyasrMenuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+#dl { border: 0; border-radius: 16px; background: var(--surface-soft); color: var(--text); padding: 10px 14px; margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
+#dl[hidden] { display: none !important; }
+progress { accent-color: var(--accent); }
+#lid {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; max-width: 100%;
+  margin: 2px 2px 10px; padding: 6px 12px; border: 0; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600;
+  line-height: 1.4; font-variant-numeric: tabular-nums; cursor: pointer; overflow-wrap: anywhere;
+}
+#lid[hidden] { display: none !important; }
+#lid::after { content: "▾"; font-size: 10px; opacity: .75; margin-left: 2px; }
+#lid.open { border-radius: 16px; font-weight: 500; align-items: flex-start; }
+#lid.open::after { content: "▴"; }
+#resultInfo {
+  display: flex !important; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px 8px;
+  margin: 14px 4px 8px !important; font-size: 13px; color: var(--muted);
+}
+#resultInfo b {
+  order: 1; margin-right: auto; color: var(--text); font-size: 16px !important;
+  font-weight: 700 !important; line-height: 1.3; letter-spacing: -.01em;
+}
+#transcriptCopy { order: 2; }
+#charCount {
+  order: 3; margin-left: 2px; font-size: 12px; line-height: 1.4;
+  font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted);
+}
+#resultInfo .tl-hint {
+  order: 4; flex: 1 1 100%; min-width: 0; margin: 0 !important; font-size: 12px !important;
+  line-height: 1.4; color: var(--muted); font-weight: 400; white-space: normal;
+}
+.result-tool {
+  display: inline-grid; place-items: center; width: 48px; height: 48px; min-width: 48px; min-height: 48px;
+  padding: 0; border: 0; border-radius: 50%; background: var(--accent-soft); color: var(--accent); flex: none;
+  transition: transform .15s ease, opacity .2s ease, background .2s ease;
+}
+.result-tool:active:not(:disabled) { transform: scale(.92); }
+.result-tool:disabled { opacity: .38; pointer-events: none; }
+.result-tool.copied { background: var(--success-soft); color: var(--success); animation: tinyasrCopied .28s ease-out; }
+@keyframes tinyasrCopied { 0% { transform: scale(.85); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
+#player { border-radius: 16px; }
+#out {
+  border: 0 !important; border-radius: 24px !important; padding: 18px 16px !important;
+  min-height: 196px; max-height: 56vh; background: var(--surface) !important; box-shadow: var(--shadow-card) !important;
+  font-size: 17px; line-height: 1.7; color: var(--text);
+}
+#out > .empty { padding: 18px 10px; gap: 12px; font-size: 14px; line-height: 1.6; }
+#out > .empty::before {
+  border: 0; border-radius: 28px; background-color: var(--surface-soft);
+  box-shadow: 0 10px 24px rgba(47, 111, 222, .10);
+}
+#out .tl-badge { background: var(--accent-soft); color: var(--accent); }
+#out .tl-para + .tl-para { border-top: 0; padding-top: 0; margin-top: 2px; }
+#out .tl-seg { grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 8px 8px 8px 6px; }
+#out .tl-seg .tl-ts { min-width: 54px; font-size: 12px; }
+#out .tl-ts .tl-start { font-size: 13px; }
+#out .tl-ts .tl-end { font-size: 11px; }
+#out .tl-seg.active { background: var(--accent-soft); border-color: transparent; }
+#out .tl-seg.active { box-shadow: inset 3px 0 0 var(--accent); }
+#out .tl-seg .tl-ts { background: var(--accent-soft); color: var(--accent); }
+#out .tl-seg .tl-ts.click:active { background: var(--accent-soft); opacity: .75; }
+#out .tl-seg.active .tl-ts { background: var(--accent); color: var(--accent-ink); }
+#out .tl-seg.active .tl-ts .tl-end { color: inherit; opacity: .75; }
+#out .tl-live { background: var(--accent-soft); }
+#out .tl-live .tl-caret { color: var(--accent); }
+#out .tl-live .tl-ts { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  #mic, #filebtn, #moreBtn, .result-tool, #recRing .ring-fill, #recLevel > i, #tinyasrMoreMenu { transition: none !important; animation: none !important; }
+  #recState.on .dot { animation: none !important; }
+  #out > .empty::before { animation: none !important; }
+}
 </style>
 </head>
 <body>
@@ -674,7 +897,7 @@ function onWorker(ev) {
     try { if (typeof window.__tinyasrLog === "function") window.__tinyasrLog("INFO", "context", "engine applied; kind=" + m.kind + ", titleChars=" + m.titleChars + ", descriptionChars=" + m.descriptionChars + ", captionChars=" + m.captionChars + ", score=" + m.score); } catch (e) {}
   } else if (m.type === "ready") {
     ready = true; ["mic", "model", "lang", "clear", "file"].forEach(id => $(id).disabled = false);
-    status(`准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : ""}。模型不随应用打包；点击录音或选择语言后会自动检测并按需下载（约 30–38 MB）。`);
+    status(`准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : ""}。`);
   } else if (m.type === "loaded") {
     loaded[m.file] = true; $("dl").hidden = true; loading[m.file].done();
   } else if (m.type === "error") {
@@ -1576,22 +1799,101 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
     try { if (window.tinyasrAndroid && tinyasrAndroid.setRecordingActive) tinyasrAndroid.setRecordingActive(false); } catch (e) {}
   };
 
-  // ---- v1.2 UI enhancements: recording state strip (timer + input level) and result card header ----
+  // ---- v1.8.26 quiet voice workspace: top pills, radial recorder, result toolbar ----
   try {
     var mainEl = document.querySelector("main");
     var barEl = document.querySelector(".bar");
+    var outEl = document.getElementById("out");
+    var infoEl = null, copyBtn = null, moreClear = null;
+    // WebView text zoom scales glyphs but not em-based widths: scale the ring with the body text size.
+    var applyRecScale = function () {
+      try {
+        var fs = parseFloat(getComputedStyle(document.body).fontSize) || 15;
+        var s = Math.max(1, Math.min(1.45, fs / 15));
+        document.documentElement.style.setProperty("--rec-scale", s.toFixed(3));
+      } catch (e) {}
+    };
+    applyRecScale();
+    window.addEventListener("resize", applyRecScale);
     if (mainEl && barEl) {
+      var topRow = document.createElement("div");
+      topRow.id = "tinyasrTopRow";
+      mainEl.insertBefore(topRow, barEl);
+      ["model", "lang", "status"].forEach(function (id) {
+        var node = document.getElementById(id);
+        if (node) topRow.appendChild(node);
+      });
+      var stage = document.createElement("section");
+      stage.id = "recStage";
+      mainEl.insertBefore(stage, barEl);
+      stage.appendChild(barEl);
       var recEl = document.createElement("div");
       recEl.id = "recState";
-      recEl.innerHTML = '<span class="dot"></span><span id="recTime">未录音</span><span id="recLevel"><i></i></span>';
-      mainEl.insertBefore(recEl, barEl);
+      recEl.innerHTML = '<div id="recRingWrap"><svg id="recRing" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><circle class="ring-track" cx="60" cy="60" r="44"></circle><circle id="recRingFill" class="ring-fill" cx="60" cy="60" r="44"></circle></svg><div id="recCore"><span class="dot"></span><span id="recCaption"><span class="cap-idle">空闲</span><span class="cap-live">录音中</span></span><span id="recTime">00:00</span></div></div><span id="recLevel"><i></i></span>';
+      stage.insertBefore(recEl, barEl);
+      var fileBtn = document.getElementById("filebtn");
+      if (fileBtn && fileBtn.firstChild) {
+        fileBtn.insertAdjacentHTML("afterbegin", '<svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"></path><path d="m7 9 5-5 5 5"></path><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>');
+      }
+      var clearBtn = document.getElementById("clear");
+      if (clearBtn) clearBtn.hidden = true;
+      var moreBtn = document.createElement("button");
+      moreBtn.id = "moreBtn"; moreBtn.type = "button";
+      moreBtn.setAttribute("aria-expanded", "false");
+      moreBtn.setAttribute("aria-controls", "tinyasrMoreMenu");
+      moreBtn.innerHTML = '<svg class="btn-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg><span>更多</span>';
+      if (clearBtn && clearBtn.parentNode === barEl) barEl.insertBefore(moreBtn, clearBtn); else barEl.appendChild(moreBtn);
+      var moreMenu = document.createElement("div");
+      moreMenu.id = "tinyasrMoreMenu"; moreMenu.hidden = true;
+      moreClear = document.createElement("button");
+      moreClear.id = "moreClear"; moreClear.type = "button"; moreClear.className = "more-item";
+      moreClear.textContent = "清空转写";
+      moreMenu.appendChild(moreClear);
+      stage.appendChild(moreMenu);
+      var closeMore = function () {
+        if (moreMenu.hidden) return;
+        moreMenu.hidden = true;
+        moreBtn.setAttribute("aria-expanded", "false");
+      };
+      moreBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var open = moreMenu.hidden;
+        moreMenu.hidden = !open;
+        moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) { try { moreClear.focus(); } catch (e) {} }
+      });
+      moreClear.addEventListener("click", function () {
+        closeMore();
+        if (clearBtn && !clearBtn.disabled) clearBtn.click();
+      });
+      moreMenu.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      document.addEventListener("click", closeMore);
+      document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeMore(); });
     }
-    var outEl = document.getElementById("out");
     if (outEl && outEl.parentNode) {
-      var infoEl = document.createElement("div");
+      infoEl = document.createElement("div");
       infoEl.id = "resultInfo";
       infoEl.innerHTML = '<b>转写结果</b><span class="tl-hint">时间轴 · 点击时间回放</span><span id="charCount">0 字</span>';
       outEl.parentNode.insertBefore(infoEl, outEl);
+      copyBtn = document.createElement("button");
+      copyBtn.id = "transcriptCopy"; copyBtn.type = "button"; copyBtn.className = "result-tool";
+      copyBtn.setAttribute("aria-label", "复制转写");
+      copyBtn.disabled = true;
+      var copyIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>';
+      var copyDoneIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"></path></svg>';
+      copyBtn.innerHTML = copyIcon;
+      var copyReset = 0;
+      copyBtn.addEventListener("click", function () {
+        try {
+          if (window.tinyasrAndroid && typeof tinyasrAndroid.copyTranscriptFromPage === "function") tinyasrAndroid.copyTranscriptFromPage();
+          copyBtn.classList.add("copied");
+          copyBtn.innerHTML = copyDoneIcon;
+          if (copyReset) clearTimeout(copyReset);
+          copyReset = setTimeout(function () { copyBtn.classList.remove("copied"); copyBtn.innerHTML = copyIcon; copyReset = 0; }, 1500);
+        } catch (e) { log('WARN', 'copy', 'page copy bridge failed: ' + e); }
+      });
+      var ccNode = document.getElementById("charCount");
+      if (ccNode) infoEl.insertBefore(copyBtn, ccNode); else infoEl.appendChild(copyBtn);
     }
     // Count characters from the finalized transcript (falls back to the visible text while transcribing).
     var updateCharCount = function () {
@@ -1608,6 +1910,9 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
         } catch (e) {}
       }
       cc.textContent = n + " 字";
+      if (infoEl) infoEl.classList.toggle("has-text", n > 0);
+      if (copyBtn) copyBtn.disabled = !n;
+      if (moreClear) moreClear.disabled = !n || !clearBtn || clearBtn.disabled;
     };
     window.__tinyasrUpdateCharCount = updateCharCount;
     try {
@@ -1616,12 +1921,51 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
         new MutationObserver(updateCharCount).observe(outNode, { childList: true, subtree: true, characterData: true });
       }
     } catch (e) {}
+    updateCharCount();
+    // Keep the upstream language-detection detail as the accessible title, but show a compact chip.
+    try {
+      var origShowLid = window.showLid;
+      var lidEl = document.getElementById("lid");
+      if (typeof origShowLid === "function" && lidEl) {
+        var toggleLid = function () {
+          var detail = lidEl.dataset.detail || "";
+          if (!detail) return;
+          var open = !lidEl.classList.contains("open");
+          lidEl.classList.toggle("open", open);
+          lidEl.setAttribute("aria-expanded", open ? "true" : "false");
+          lidEl.textContent = open ? detail : (lidEl.dataset.summary || detail);
+        };
+        lidEl.addEventListener("click", toggleLid);
+        lidEl.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggleLid(); }
+        });
+        window.showLid = function (r, sec, minP) {
+          origShowLid(r, sec, minP);
+          var el = document.getElementById("lid");
+          var top = r && r.top && r.top[0];
+          if (!el || !top) return;
+          var detail = el.textContent || "";
+          var name = (typeof langName === "function") ? langName(top.lang) : String(top.lang).toUpperCase();
+          var summary = name + " " + Math.round(100 * top.p) + "%";
+          el.dataset.detail = detail;
+          el.dataset.summary = summary;
+          el.title = detail;
+          el.textContent = summary;
+          el.classList.remove("open");
+          el.setAttribute("role", "button");
+          el.setAttribute("aria-expanded", "false");
+          el.tabIndex = 0;
+        };
+      }
+    } catch (e) { log('WARN', 'page', 'language chip enhancement failed: ' + e); }
     var recStartedAt = 0, recWasActive = false;
+    var ringC = 276.46;
     setInterval(function () {
       try {
         var stateEl = document.getElementById("recState");
         var timeEl = document.getElementById("recTime");
         var levelEl = document.getElementById("recLevel");
+        var ringFill = document.getElementById("recRingFill");
         if (!stateEl || !timeEl || !levelEl) return;
         var active = false;
         try { active = (typeof recording !== "undefined" && !!recording); } catch (e) {}
@@ -1631,7 +1975,7 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
           var secs = Math.floor((Date.now() - recStartedAt) / 1000);
           var mm = String(Math.floor(secs / 60)).padStart(2, "0");
           var ss = String(secs % 60).padStart(2, "0");
-          timeEl.textContent = "录音中 " + mm + ":" + ss;
+          timeEl.textContent = mm + ":" + ss;
           var peak = 0;
           try {
             if (typeof recAudio !== "undefined" && recAudio.length) {
@@ -1641,18 +1985,20 @@ boot().catch(err => status("启动失败：" + esc(err.message) + "。请检查�
           } catch (e) {}
           var pct = Math.max(2, Math.min(100, Math.round(peak * 260)));
           if (levelEl.firstChild) levelEl.firstChild.style.width = pct + "%";
+          if (ringFill) ringFill.style.strokeDashoffset = String(ringC * (1 - pct / 100));
         } else {
           stateEl.classList.remove("on");
-          timeEl.textContent = "未录音";
+          timeEl.textContent = "00:00";
           if (levelEl.firstChild) levelEl.firstChild.style.width = "0%";
+          if (ringFill) ringFill.style.strokeDashoffset = String(ringC);
           recStartedAt = 0;
         }
         recWasActive = active;
         updateCharCount();
       } catch (e) {}
     }, 250);
-    log('INFO', 'page', 'v1.2 ui enhancements installed');
-  } catch (e) { log('WARN', 'page', 'ui enhancement failed: ' + e); }
+    log('INFO', 'page', 'v1.8.26 workspace enhancements installed');
+  } catch (e) { log('WARN', 'page', 'workspace enhancement failed: ' + e); }
 
   // ---- v1.6.2: engine failure recovery + diagnostics snapshot ----
   var ENGINE = {

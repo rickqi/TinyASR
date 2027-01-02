@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TinyASR 语音转写</string>
-    <string name="app_title">TinyASR 离线语音转写</string>
-    <string name="app_subtitle">非官方客户端 · 模型不随包分发 · 自动检测并按需下载 · 下载后可离线使用</string>
-    <string name="btn_copy">复制转写</string>
+    <string name="app_title">TinyASR</string>
+    <string name="app_subtitle">离线语音转写 · 本机运行</string>
     <string name="btn_edit">编辑 / 粘贴</string>
     <string name="btn_timeline">时间轴</string>
     <string name="btn_models">模型缓存</string>

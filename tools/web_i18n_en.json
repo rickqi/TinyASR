@@ -4,6 +4,26 @@
     "<html lang=\"en\">"
   ],
   [
+    "空闲",
+    "Idle"
+  ],
+  [
+    "录音中",
+    "Recording"
+  ],
+  [
+    "更多",
+    "More"
+  ],
+  [
+    "清空转写",
+    "Clear transcript"
+  ],
+  [
+    "复制转写",
+    "Copy transcript"
+  ],
+  [
     "TinyASR 离线语音转写",
     "TinyASR Offline Transcription"
   ],
@@ -56,8 +76,8 @@
     "} catch (err) { dl.innerHTML = `Model download failed (${esc(M.file)}): ${esc(err.message)}${/storage|space|wi.fi|wifi|cancel|no network/i.test(String(err.message)) ? \"\" : \". Check the network and try again\"}`; }"
   ],
   [
-    "status(`准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : \"\"}。模型不随应用打包；点击录音或选择语言后会自动检测并按需下载（约 30–38 MB）。`);",
-    "status(`Ready${m.threads > 1 ? ` (${m.threads} threads)` : \"\"}. Models are not bundled; recording or selecting a language detects and downloads them on demand (about 30–38 MB).`);"
+    "status(`准备就绪${m.threads > 1 ? `（${m.threads} 线程）` : \"\"}。`);",
+    "status(`Ready${m.threads > 1 ? ` (${m.threads} threads)` : \"\"}.`);"
   ],
   [
     "status(\"出错：\" + esc(m.text));",
@@ -332,24 +352,12 @@
     "<span class=\"tl-start\">Recognizing</span>"
   ],
   [
-    "<span id=\"recTime\">未录音</span>",
-    "<span id=\"recTime\">Not recording</span>"
-  ],
-  [
-    "timeEl.textContent = \"未录音\";",
-    "timeEl.textContent = \"Not recording\";"
-  ],
-  [
     "<b>转写结果</b><span class=\"tl-hint\">时间轴 · 点击时间回放</span><span id=\"charCount\">0 字</span>",
     "<b>Transcript</b><span class=\"tl-hint\">Timeline · tap a time to play</span><span id=\"charCount\">0 chars</span>"
   ],
   [
     "cc.textContent = n + \" 字\";",
     "cc.textContent = n + \" chars\";"
-  ],
-  [
-    "timeEl.textContent = \"录音中 \" + mm + \":\" + ss;",
-    "timeEl.textContent = \"Recording \" + mm + \":\" + ss;"
   ],
   [
     "status('正在导入分享的文件…');",

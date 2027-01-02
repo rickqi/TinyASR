@@ -1,0 +1,108 @@
+rules:
+  - id: tinyasr-java-webview-unsafe-setting
+    languages: [java]
+    severity: ERROR
+    message: >-
+      WebView enables an unsafe setting (file/universal access, automatic window
+      opening or permissive mixed content); the app's local page relies on the
+      hardened configuration in MainActivity.configureWebView().
+    patterns:
+      - pattern-either:
+          - pattern: $OBJ.setAllowFileAccess(true)
+          - pattern: $OBJ.setAllowFileAccessFromFileURLs(true)
+          - pattern: $OBJ.setAllowUniversalAccessFromFileURLs(true)
+          - pattern: $OBJ.setJavaScriptCanOpenWindowsAutomatically(true)
+          - pattern: $OBJ.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
+          - pattern: $OBJ.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE)
+
+  - id: tinyasr-java-webview-javascript-enabled
+    languages: [java]
+    severity: WARNING
+    message: >-
+      WebView JavaScript is enabled. This is intentional only for the bundled,
+      CSP-restricted local page; keep file/content access and navigation limited.
+    pattern: $OBJ.setJavaScriptEnabled(true)
+
+  - id: tinyasr-java-webview-js-interface
+    languages: [java]
+    severity: WARNING
+    message: >-
+      addJavascriptInterface exposes a native bridge to page JavaScript. Keep the
+      bridge allow-listed, trusted-page checked and free of command execution.
+    pattern: $WEBVIEW.addJavascriptInterface($OBJECT, $NAME)
+
+  - id: tinyasr-java-command-exec
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Java process execution can become command injection when any argument is
+      influenced by untrusted input; TinyASR currently does not need shell/process
+      execution in its Android code.
+    patterns:
+      - pattern-either:
+          - pattern: Runtime.getRuntime().exec(...)
+          - pattern: new ProcessBuilder(...)
+
+  - id: tinyasr-java-weak-message-digest
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Weak message digest algorithm. Use SHA-256 or stronger for integrity and
+      certificate/content checks.
+    patterns:
+      - pattern: MessageDigest.getInstance($ALG)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: '"(?i)(MD5|SHA-1|SHA1)"'
+
+  - id: tinyasr-java-weak-cipher
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Weak or ECB-mode cipher algorithm. Use an authenticated mode such as
+      AES/GCM if encryption is needed.
+    patterns:
+      - pattern: Cipher.getInstance($ALG)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: '"(?i)(DES|DESede|RC2|RC4|AES/ECB).*"'
+
+  - id: tinyasr-python-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      subprocess with shell=True can turn untrusted arguments into shell command
+      injection; pass an argument list and keep shell disabled.
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.run(..., shell=True, ...)
+          - pattern: subprocess.call(..., shell=True, ...)
+          - pattern: subprocess.check_call(..., shell=True, ...)
+          - pattern: subprocess.check_output(..., shell=True, ...)
+          - pattern: subprocess.Popen(..., shell=True, ...)
+
+  - id: tinyasr-python-dynamic-code-execution
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Dynamic code execution or unsafe deserialization is a code-execution risk;
+      avoid eval/exec/pickle.loads/yaml.load on untrusted data.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: pickle.load(...)
+          - pattern: pickle.loads(...)
+          - pattern: yaml.load(...)
+
+  - id: tinyasr-python-disabled-tls-verification
+    languages: [python]
+    severity: ERROR
+    message: >-
+      TLS certificate verification is disabled. Keep verification enabled for
+      downloads and network fixtures.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$METHOD(..., verify=False, ...)
+          - pattern: ssl._create_unverified_context(...)
+          - pattern: urllib.request.urlopen(..., context=ssl._create_unverified_context(...), ...)

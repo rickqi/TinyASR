@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- U-06 design tokens: spacing scale (dp), layout metrics and type scale (sp). -->
+    <dimen name="space_2">2dp</dimen>
+    <dimen name="space_3">3dp</dimen>
+    <dimen name="space_4">4dp</dimen>
+    <dimen name="space_6">6dp</dimen>
+    <dimen name="space_8">8dp</dimen>
+    <dimen name="space_10">10dp</dimen>
+    <dimen name="space_12">12dp</dimen>
+    <dimen name="space_14">14dp</dimen>
+    <dimen name="space_16">16dp</dimen>
+    <dimen name="space_18">18dp</dimen>
+    <dimen name="space_20">20dp</dimen>
+    <dimen name="touch_target_min">48dp</dimen>
+    <dimen name="radius_button">18dp</dimen>
+    <dimen name="radius_pill">28dp</dimen>
+    <dimen name="radius_dock">26dp</dimen>
+    <dimen name="progress_bar_height">3dp</dimen>
+    <dimen name="bottom_bar_elevation">4dp</dimen>
+    <dimen name="type_overline">11sp</dimen>
+    <dimen name="type_caption">12sp</dimen>
+    <dimen name="type_label">13sp</dimen>
+    <dimen name="type_body">14sp</dimen>
+    <dimen name="type_title_small">15sp</dimen>
+    <dimen name="type_input">16sp</dimen>
+    <dimen name="type_title">19sp</dimen>
+    <dimen name="type_button_compact_min">9sp</dimen>
+    <dimen name="type_button_compact_max">13sp</dimen>
+    <dimen name="type_button_min">10sp</dimen>
+    <dimen name="type_button_max">14sp</dimen>
+</resources>

@@ -27,14 +27,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Persistent diagnostic log (app logcat + rotating files in filesDir/logs/tinyasr.log and tinyasr.old.log).
@@ -51,17 +47,13 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class DiagLog {
     private static final String TAG = "TinyASR";
-    private static final long MAX_BYTES = 2 * 1024 * 1024;
-    private static final long MAX_EVENTS_BYTES = 1024 * 1024;
-    private static final int QUEUE_CAPACITY = 4096;
     private static final int JS_MAX_LINES_PER_SECOND = 20;
     private static final String STATE_PREFS = "diag_state";
     private static final String KEY_CLEAN_EXIT_MS = "clean_exit_ms";
 
     private static final Object FILE_LOCK = new Object();
     private static final Object JS_LOCK = new Object();
-    private static final BlockingQueue<String> QUEUE = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
-    private static final AtomicLong DROPPED = new AtomicLong(0);
+    private static final DiagLogQueue QUEUE = new DiagLogQueue(DiagLogPolicy.QUEUE_CAPACITY);
     private static final SimpleDateFormat TS = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
     private static final SimpleDateFormat FILE_TS = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
 
@@ -70,6 +62,7 @@ final class DiagLog {
     private static File oldFile;
     private static File eventsFile;
     private static File eventsOldFile;
+    private static DiagLogReader reader;
     private static long initElapsedMs;
     private static volatile boolean writerStarted;
     private static boolean processStartLogged;
@@ -99,14 +92,6 @@ final class DiagLog {
     }
 
     private static Snapshot cachedSnapshot;
-    private static String cachedOldText = "";
-    private static String cachedCurText = "";
-    private static boolean cachedOldExists;
-    private static boolean cachedCurExists;
-    private static long cachedOldLen = -1L;
-    private static long cachedOldMtime = -1L;
-    private static long cachedCurLen = -1L;
-    private static long cachedCurMtime = -1L;
 
     private DiagLog() { }
 
@@ -118,19 +103,14 @@ final class DiagLog {
         oldFile = new File(dir, "tinyasr.old.log");
         eventsFile = new File(dir, "events.jsonl");
         eventsOldFile = new File(dir, "events.old.jsonl");
+        reader = new DiagLogReader(oldFile, logFile);
         boolean firstInProcess = !processStartLogged;
         processStartLogged = true;
         if (initElapsedMs == 0) initElapsedMs = SystemClock.elapsedRealtime();
         synchronized (FILE_LOCK) {
             try {
-                if (logFile.length() > MAX_BYTES) {
-                    if (oldFile.exists()) oldFile.delete();
-                    logFile.renameTo(oldFile);
-                }
-                if (eventsFile.length() > MAX_EVENTS_BYTES) {
-                    if (eventsOldFile.exists()) eventsOldFile.delete();
-                    eventsFile.renameTo(eventsOldFile);
-                }
+                DiagLogPolicy.rotateIfNeeded(logFile, oldFile, DiagLogPolicy.MAX_LOG_BYTES);
+                DiagLogPolicy.rotateIfNeeded(eventsFile, eventsOldFile, DiagLogPolicy.MAX_EVENTS_BYTES);
             } catch (Throwable ignored) { }
             invalidateCacheLocked();
         }
@@ -140,7 +120,7 @@ final class DiagLog {
             logPreviousExitMarker();
         } else {
             // Activity recreation in the same process: a marker written by the old Activity is stale.
-            clearCleanExitMarker();
+            if (!clearCleanExitMarker()) log("WARN", "diag", "failed to clear stale clean exit marker");
         }
     }
 
@@ -151,20 +131,24 @@ final class DiagLog {
             SharedPreferences sp = appContext.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
             long cleanMs = sp.getLong(KEY_CLEAN_EXIT_MS, 0L);
             if (cleanMs > 0) {
-                sp.edit().remove(KEY_CLEAN_EXIT_MS).commit();
-                log("INFO", "diag", "previous exit marker: clean onDestroy at " + formatTs(cleanMs));
+                // Synchronous removal: a stale marker left after a failed write would be reported as a clean exit.
+                boolean cleared = sp.edit().remove(KEY_CLEAN_EXIT_MS).commit();
+                log("INFO", "diag", "previous exit marker: clean onDestroy at " + formatTs(cleanMs)
+                        + (cleared ? "" : " (clear failed)"));
             } else {
                 log("INFO", "diag", "previous exit marker: absent (first run, force-stop, system kill, or abnormal exit)");
             }
         } catch (Throwable ignored) { }
     }
 
-    private static void clearCleanExitMarker() {
-        if (appContext == null) return;
+    private static boolean clearCleanExitMarker() {
+        if (appContext == null) return true;
         try {
-            appContext.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            return appContext.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
                     .edit().remove(KEY_CLEAN_EXIT_MS).commit();
-        } catch (Throwable ignored) { }
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /** Called by the single Activity when it finishes normally (not on configuration recreation). */
@@ -237,10 +221,7 @@ final class DiagLog {
         synchronized (FILE_LOCK) {
             if (eventsFile == null) return;
             try {
-                if (eventsFile.length() > MAX_EVENTS_BYTES) {
-                    if (eventsOldFile.exists()) eventsOldFile.delete();
-                    eventsFile.renameTo(eventsOldFile);
-                }
+                DiagLogPolicy.rotateIfNeeded(eventsFile, eventsOldFile, DiagLogPolicy.MAX_EVENTS_BYTES);
                 try (FileOutputStream out = new FileOutputStream(eventsFile, true)) {
                     out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
                 }
@@ -257,11 +238,7 @@ final class DiagLog {
             try {
                 String old = readTextFile(eventsOldFile);
                 String cur = readTextFile(eventsFile);
-                if (old.isEmpty() && cur.isEmpty()) return "";
-                StringBuilder sb = new StringBuilder(old.length() + cur.length());
-                appendSegment(sb, old);
-                appendSegment(sb, cur);
-                return sb.toString();
+                return DiagLogPolicy.combineSegments(old, cur);
             } catch (Throwable t) {
                 return "";
             }
@@ -317,7 +294,7 @@ final class DiagLog {
         synchronized (TS) { ts = TS.format(new Date()); }
         String line = ts + " [" + lv + "] [" + tag + "] " + msg + "\n";
         if (!QUEUE.offer(line)) {
-            long d = DROPPED.incrementAndGet();
+            long d = QUEUE.dropped();
             if ((d & 255L) == 1L) {
                 try { Log.w(TAG, "[diag] log queue full; dropped lines=" + d); } catch (Throwable ignored) { }
             }
@@ -360,10 +337,7 @@ final class DiagLog {
 
     private static void rotateIfNeededLocked() {
         try {
-            if (logFile.length() > MAX_BYTES) {
-                if (oldFile.exists()) oldFile.delete();
-                logFile.renameTo(oldFile);
-            }
+            DiagLogPolicy.rotateIfNeeded(logFile, oldFile, DiagLogPolicy.MAX_LOG_BYTES);
         } catch (Throwable ignored) { }
     }
 
@@ -379,14 +353,7 @@ final class DiagLog {
 
     private static void invalidateCacheLocked() {
         cachedSnapshot = null;
-        cachedOldText = "";
-        cachedCurText = "";
-        cachedOldExists = false;
-        cachedCurExists = false;
-        cachedOldLen = -1L;
-        cachedOldMtime = -1L;
-        cachedCurLen = -1L;
-        cachedCurMtime = -1L;
+        if (reader != null) reader.invalidate();
     }
 
     /**
@@ -394,52 +361,18 @@ final class DiagLog {
      * exports. Repeated calls reuse the cached parsed index and read at most the appended tail.
      */
     static Snapshot snapshot() {
-        if (logFile == null) {
+        if (logFile == null || reader == null) {
             return new Snapshot(t("(诊断日志尚未初始化)"), LogFilter.index(""), true, 0L);
         }
         flushPending(800);
         synchronized (FILE_LOCK) {
             try {
-                boolean oldExists = oldFile != null && oldFile.isFile();
-                long oldLen = oldExists ? oldFile.length() : 0L;
-                long oldMtime = oldExists ? oldFile.lastModified() : 0L;
-                boolean curExists = logFile.isFile();
-                long curLen = curExists ? logFile.length() : 0L;
-                long curMtime = curExists ? logFile.lastModified() : 0L;
-                if (cachedSnapshot != null
-                        && oldExists == cachedOldExists && oldLen == cachedOldLen && oldMtime == cachedOldMtime
-                        && curExists == cachedCurExists && curLen == cachedCurLen && curMtime == cachedCurMtime) {
+                DiagLogReader.Read read = reader.read();
+                if (read.unchanged && cachedSnapshot != null) {
                     return new Snapshot(cachedSnapshot.text, cachedSnapshot.index, true, 0L);
                 }
-                if (cachedSnapshot != null
-                        && oldExists == cachedOldExists && oldLen == cachedOldLen && oldMtime == cachedOldMtime
-                        && curExists && cachedCurExists && curLen > cachedCurLen) {
-                    // Fast path: append-only growth of the current segment; the previous segment is
-                    // immutable while it keeps the same length and mtime.
-                    String appended = sanitizeForDisplay(readTextFileFrom(logFile, cachedCurLen));
-                    long previousLen = cachedCurLen;
-                    cachedCurText = cachedCurText + appended;
-                    cachedCurLen = curLen;
-                    cachedCurMtime = curMtime;
-                    String combined = combineSegments(cachedOldText, cachedCurText);
-                    cachedSnapshot = new Snapshot(combined, LogFilter.index(combined), false, curLen - previousLen);
-                    return cachedSnapshot;
-                }
-                String oldText = oldExists ? sanitizeForDisplay(readTextFile(oldFile)) : "";
-                String curText = curExists ? sanitizeForDisplay(readTextFile(logFile)) : "";
-                String combined = combineSegments(oldText, curText);
-                boolean any = oldExists || curExists;
-                cachedOldText = oldText;
-                cachedCurText = curText;
-                cachedOldExists = oldExists;
-                cachedCurExists = curExists;
-                cachedOldLen = oldLen;
-                cachedOldMtime = oldMtime;
-                cachedCurLen = curLen;
-                cachedCurMtime = curMtime;
-                cachedSnapshot = new Snapshot(any ? combined : t("(暂无日志)"),
-                        any ? LogFilter.index(combined) : LogFilter.index(""), false,
-                        (oldExists ? oldLen : 0L) + (curExists ? curLen : 0L));
+                cachedSnapshot = new Snapshot(read.anyFile ? read.text : t("(暂无日志)"),
+                        read.anyFile ? LogFilter.index(read.text) : LogFilter.index(""), false, read.bytesRead);
                 return cachedSnapshot;
             } catch (Throwable t) {
                 invalidateCacheLocked();
@@ -450,26 +383,6 @@ final class DiagLog {
 
     static String readAll() {
         return snapshot().text;
-    }
-
-    private static String combineSegments(String oldText, String curText) {
-        StringBuilder sb = new StringBuilder(oldText.length() + curText.length() + 1);
-        appendSegment(sb, oldText);
-        appendSegment(sb, curText);
-        return sb.toString();
-    }
-
-    private static String readTextFileFrom(File f, long offset) throws IOException {
-        long available = Math.max(0L, f.length() - offset);
-        if (available == 0L) return "";
-        try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            raf.seek(offset);
-            ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(available, 8L * 1024 * 1024));
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = raf.read(buf)) != -1) bos.write(buf, 0, n);
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 
     private static String readTextFile(File f) throws IOException {
@@ -483,12 +396,6 @@ final class DiagLog {
         }
     }
 
-    private static void appendSegment(StringBuilder sb, String text) {
-        if (text == null || text.isEmpty()) return;
-        if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
-        sb.append(text);
-    }
-
     private static long lengthOf(File f) {
         return f != null && f.exists() ? f.length() : 0L;
     }
@@ -498,27 +405,8 @@ final class DiagLog {
         synchronized (FILE_LOCK) {
             return "log=" + lengthOf(logFile) + "B, oldLog=" + lengthOf(oldFile)
                     + "B, events=" + lengthOf(eventsFile) + "B, oldEvents=" + lengthOf(eventsOldFile)
-                    + "B (per-log-segment limit " + MAX_BYTES + "B)";
+                    + "B (per-log-segment limit " + DiagLogPolicy.MAX_LOG_BYTES + "B)";
         }
-    }
-
-    /** Strips control characters (NUL, etc.) that can break UI accessibility/XML serializers and logs. */
-    private static String sanitizeForDisplay(String s) {
-        StringBuilder sb = null;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            boolean bad = c == 0 || c == 0x7f || (c < 0x20 && c != '\n' && c != '\r' && c != '\t');
-            if (bad) {
-                if (sb == null) {
-                    sb = new StringBuilder(s.length());
-                    sb.append(s, 0, i);
-                }
-                sb.append(' ');
-            } else if (sb != null) {
-                sb.append(c);
-            }
-        }
-        return sb == null ? s : sb.toString();
     }
 
     static void clear() {

@@ -22,6 +22,8 @@ final class AppSettings {
     static final String KEY_REC_KEEP = "recording_keep";
     static final String KEY_SECURE_SCREEN = "secure_screen";
     static final String KEY_PAGE_HISTORY = "page_history";
+    static final String KEY_THEME = "theme_mode";
+    static final String KEY_ADAPTIVE_GUIDE_SEEN = "adaptive_guide_seen";
     static final String KEY_CTX_TITLE = "ctx_title";
     static final String KEY_CTX_DESCRIPTION = "ctx_description";
     static final String KEY_CTX_CAPTION = "ctx_caption";
@@ -29,6 +31,9 @@ final class AppSettings {
 
     static final String BG_STOP = "stop";
     static final String BG_CONTINUE = "continue";
+    static final String THEME_AUTO = "auto";
+    static final String THEME_LIGHT = "light";
+    static final String THEME_DARK = "dark";
 
     static final int DEFAULT_QUOTA_MB = 300;
     /** v1.5.1 recognition context limits and defaults (matching the engine's default biasing score). */
@@ -107,6 +112,29 @@ final class AppSettings {
 
     static void setPageHistoryEnabled(Context c, boolean value) {
         prefs(c).edit().putBoolean(KEY_PAGE_HISTORY, value).apply();
+    }
+
+    // ------------------------------------------------------------------ v1.8.26 appearance theme
+
+    static String normalizeTheme(String value) {
+        return (THEME_LIGHT.equals(value) || THEME_DARK.equals(value)) ? value : THEME_AUTO;
+    }
+
+    /**
+     * Appearance preference: "auto" (follow the system), "light" or "dark". Read through the base
+     * context directly because MainActivity.attachBaseContext calls this before the Application exists.
+     */
+    static String themeMode(Context c) {
+        try {
+            SharedPreferences p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+            return normalizeTheme(p.getString(KEY_THEME, THEME_AUTO));
+        } catch (Throwable t) {
+            return THEME_AUTO;
+        }
+    }
+
+    static void setThemeMode(Context c, String value) {
+        prefs(c).edit().putString(KEY_THEME, normalizeTheme(value)).apply();
     }
 
     // ------------------------------------------------------------------ v1.6.1 UI language
@@ -189,5 +217,14 @@ final class AppSettings {
 
     static void setOnboardingDone(Context c) {
         prefs(c).edit().putBoolean(KEY_ONBOARDED, true).apply();
+    }
+
+    /** v1.8.28: whether the one-time split-screen / foldable adaptation guide was shown or dismissed. */
+    static boolean adaptiveGuideSeen(Context c) {
+        return prefs(c).getBoolean(KEY_ADAPTIVE_GUIDE_SEEN, false);
+    }
+
+    static void setAdaptiveGuideSeen(Context c, boolean seen) {
+        prefs(c).edit().putBoolean(KEY_ADAPTIVE_GUIDE_SEEN, seen).apply();
     }
 }

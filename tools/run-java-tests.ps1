@@ -9,6 +9,8 @@
   Currently:
     - PcmResamplerTest: streaming resampler arithmetic (16k passthrough, 48k/44.1k/32k downsampling,
       DC amplitude, streaming == whole-buffer, no NaN/Inf).
+    - DiagLogTest: pure-Java log rotation threshold/old-segment replacement, old+current merge,
+      bounded queue drop-on-full and snapshot-cache append/invalidation.
     - ManifestCheck: assets/model-manifest.json must match AllowedModels.FILES (one entry per file,
       size > 0, 64-hex SHA-256) - catches a stale or hand-edited model manifest before shipping.
 
@@ -40,6 +42,9 @@ $files = @(
     (Join-Path $src 'UiText.java'),
     (Join-Path $src 'DiagnosticPack.java'),
     (Join-Path $src 'DiagnosticRedactor.java'),
+    (Join-Path $src 'DiagLogPolicy.java'),
+    (Join-Path $src 'DiagLogQueue.java'),
+    (Join-Path $src 'DiagLogReader.java'),
     (Join-Path $src 'LogFilter.java'),
     (Join-Path $src 'OfflineImportPolicy.java'),
     (Join-Path $src 'WebViewCapabilityPolicy.java'),
@@ -52,6 +57,7 @@ $files = @(
     (Join-Path $testSrc 'com/tinyasr/mobile/SubtitleBridge.java'),
     (Join-Path $testSrc 'com/tinyasr/mobile/UiTextBridge.java'),
     (Join-Path $testSrc 'com/tinyasr/mobile/DiagnosticPackBridge.java'),
+    (Join-Path $testSrc 'com/tinyasr/mobile/DiagLogBridge.java'),
     (Join-Path $testSrc 'com/tinyasr/mobile/LogFilterBridge.java'),
     (Join-Path $testSrc 'com/tinyasr/mobile/OfflineImportPolicyBridge.java'),
     (Join-Path $testSrc 'com/tinyasr/mobile/WebViewCapabilityBridge.java'),
@@ -62,6 +68,7 @@ $files = @(
     (Join-Path $testSrc 'RecordingNamingTest.java'),
     (Join-Path $testSrc 'SubtitleTest.java'),
     (Join-Path $testSrc 'DiagnosticPackTest.java'),
+    (Join-Path $testSrc 'DiagLogTest.java'),
     (Join-Path $testSrc 'LogFilterTest.java'),
     (Join-Path $testSrc 'UiTextTest.java'),
     (Join-Path $testSrc 'OfflineImportPolicyTest.java'),
@@ -85,6 +92,8 @@ $recordingExit = $LASTEXITCODE
 $subtitleExit = $LASTEXITCODE
 & java -cp $out DiagnosticPackTest
 $diagnosticPackExit = $LASTEXITCODE
+& java -cp $out DiagLogTest
+$diagLogExit = $LASTEXITCODE
 & java -cp $out LogFilterTest
 $logFilterExit = $LASTEXITCODE
 & java -cp $out UiTextTest
@@ -93,7 +102,7 @@ $uiTextExit = $LASTEXITCODE
 $offlineImportExit = $LASTEXITCODE
 & java -cp $out WebViewCapabilityPolicyTest
 $webViewCapabilityExit = $LASTEXITCODE
-$unitExit = if ($resamplerExit -eq 0 -and $downloadProgressExit -eq 0 -and $plannerExit -eq 0 -and $quotaExit -eq 0 -and $recordingExit -eq 0 -and $subtitleExit -eq 0 -and $diagnosticPackExit -eq 0 -and $logFilterExit -eq 0 -and $uiTextExit -eq 0 -and $offlineImportExit -eq 0 -and $webViewCapabilityExit -eq 0) { 0 } else { 1 }
+$unitExit = if ($resamplerExit -eq 0 -and $downloadProgressExit -eq 0 -and $plannerExit -eq 0 -and $quotaExit -eq 0 -and $recordingExit -eq 0 -and $subtitleExit -eq 0 -and $diagnosticPackExit -eq 0 -and $diagLogExit -eq 0 -and $logFilterExit -eq 0 -and $uiTextExit -eq 0 -and $offlineImportExit -eq 0 -and $webViewCapabilityExit -eq 0) { 0 } else { 1 }
 
 Write-Host '[3/3] model manifest consistency (python)...'
 & $py (Join-Path $root 'tools/check_manifest.py')
@@ -104,5 +113,5 @@ if ($unitExit -eq 0 -and $manifestExit -eq 0) {
     Write-Host 'JAVA_TESTS_OK'
     exit 0
 }
-Write-Host ("JAVA_TESTS_FAILED (resampler={0}, downloadProgress={1}, planner={2}, quota={3}, recording={4}, subtitle={5}, diagnosticPack={6}, logFilter={7}, uiText={8}, offlineImport={9}, webViewCapability={10}, manifest={11})" -f $resamplerExit, $downloadProgressExit, $plannerExit, $quotaExit, $recordingExit, $subtitleExit, $diagnosticPackExit, $logFilterExit, $uiTextExit, $offlineImportExit, $webViewCapabilityExit, $manifestExit)
+Write-Host ("JAVA_TESTS_FAILED (resampler={0}, downloadProgress={1}, planner={2}, quota={3}, recording={4}, subtitle={5}, diagnosticPack={6}, diagLog={7}, logFilter={8}, uiText={9}, offlineImport={10}, webViewCapability={11}, manifest={12})" -f $resamplerExit, $downloadProgressExit, $plannerExit, $quotaExit, $recordingExit, $subtitleExit, $diagnosticPackExit, $diagLogExit, $logFilterExit, $uiTextExit, $offlineImportExit, $webViewCapabilityExit, $manifestExit)
 exit 1

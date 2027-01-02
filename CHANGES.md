@@ -3,10 +3,10 @@
 依据 GNU GPL v3 §5(a)，本文件记录本应用对上游受 GPL 许可文件的修改。
 
 - 修改者：TinyASR Android 项目（非官方 Android 封装）
-- 修改日期：2026-12-28 ～ 2026-12-31
+- 修改日期：2026-12-28 ～ 2027-01-01
 - 原始文件：`tinyasr/web/index.html`，来自 https://github.com/dkaraush/tinyasr 提交 `39021c5`（main 分支）
 - 原始文件位置：上游仓库 `web/index.html`；本应用修改产物位于 `app/src/main/assets/web/index.html`（简体中文）与 `app/src/main/assets/web/index_en.html`（English）
-- 可复现的修改脚本：`tools/prepare_web_assets.py` 对上游 `web/index.html` 逐项应用补丁、注入附加脚本/CSS 并写出中文产物；再由 `tools/web_i18n_en.json` 的 101 条有序替换把中文产物转换为英文产物（英文页不新增网络/算法逻辑）
+- 可复现的修改脚本：`tools/prepare_web_assets.py` 对上游 `web/index.html` 逐项应用补丁、注入附加脚本/CSS 并写出中文产物；再由 `tools/web_i18n_en.json` 的 103 条有序替换把中文产物转换为英文产物（英文页不新增网络/算法逻辑）
 - 原始文件本身在本仓库/分发包中未直接附带；请从上游仓库按上述提交获取原始版本以便对比。
 
 ## 修改内容
@@ -50,6 +50,10 @@
 28. **v1.8.1 下载与缓存体验（上游页面/WASM/模型清单/权限未改）**：新增纯 Java `DownloadProgress`（ETA 计算/时钟格式）与 `ModelNames`（41 个模型/组件的本地化名称）；`MainActivity` 下载管理器显示预计剩余时间、本地化名称、下载时间与校验状态，并为失败/取消/遗留暂停条目提供行内重试；`WebAssetServer` 新增 `retryDownload()`、缓存校验状态查询与 `NET_CAPABILITY_VALIDATED`/`NOT_SUSPENDED` 网络判定；`DownloadService` 通知使用本地化名称。`UiText` 629 条（621 中文文案 + 8 标点），JVM 测试 306 项；`tinyasr/` 上游文件、生成的 `index.html`/`index_en.html`、WASM、模型清单与权限未改。
 
 29. **v1.8.7 F-10 页面级多轮转写历史（上游页面逻辑增补；WASM/模型/权限未改）**：`prepare_web_assets.py` 在页面 helper 注入本机历史模块（IIFE）：使用 WebView `localStorage` 键 `tinyasr.pageHistory.v1`，最多 5 条；每条只保存时间、语种、文本与时间轴（文本上限 200,000 字符、时间轴上限 1,000 段），不保存音频；损坏/超限存储安全回退。文件转写完成（`filedone`）与实时停止（`stopMic` 后延时）通过 `window.__tinyasrMaybeSaveHistory` 自动保存；仅在开启时新增，关闭保留已有记录。新增结果下方历史面板（`#tinyasrHistory`），显示时间/语种/文本并提供“复制”“填入当前结果”；空态“暂无历史”，关闭且无记录时隐藏。新增页面 API：`__tinyasrSetPageHistoryEnabled`、`__tinyasrIsPageHistoryEnabled`、`__tinyasrRefreshPageHistory`、`__tinyasrMaybeSaveHistory`、`__tinyasrGetPageHistory`、`__tinyasrGetPageHistoryEncoded`、`__tinyasrPageHistoryCount`、`__tinyasrClearPageHistory`、`__tinyasrFillPageHistory`、`__tinyasrCopyPageHistory`。原生桥新增 `isPageHistoryEnabled` 与 `copyHistoryText`；`tools/web_i18n_en.json` 增至 101 条（新增页面历史文案），`tools/ui_i18n_en.json` 增至 643 条。v1.8.2–v1.8.6 页面/WASM 未改；v1.8.7 的 `index.html` 与 `index_en.html` 随 F-10 更新，WASM 仍未改。
+
+30. **v1.8.26 主界面信息层级与视觉改版（P0/P1 主界面；WASM/模型/权限未改）**：`prepare_web_assets.py` 的移动端 CSS 与 helper 脚本重排首页信息层级：新增 `#tinyasrTopRow`，承载顶部全宽模型/语言胶囊与状态芯片，`#status` 移入顶部并缩短就绪文案为“准备就绪。”；录音区改为 `#recStage` 卡片与径向电平环（`#recRingFill` 随输入电平更新、`#recTime` 等宽计时、空闲/录音中双状态，并在 200% 字体下随正文尺寸放大），`#mic` 保持全宽唯一主操作；新增“更多”按钮与 `#tinyasrMoreMenu`，将“清空转写”（`#moreClear`）从主操作行收进菜单，旧 `#clear` 保留在 DOM 中但隐藏；结果标题栏新增复制图标按钮 `#transcriptCopy`，通过新的原生桥 `copyTranscriptFromPage()` 复用原有 `copyTranscript()` 复制逻辑，点击后短暂切换为成功态勾选图标；时间轴当前句使用强调色时间按钮与左侧色条高亮，时间列随字号自适应；`#lid` 的 tinylid 原始明细收成 `English 81%` 语种芯片，点击可展开原明细；录音/结果卡片采用新的圆角与无描边表面层级，浅色/深色 CSS 变量与原生 `colors.xml`/`values-night` 同步。`tools/web_i18n_en.json` 由 101 条增至 103 条（新增“更多/清空转写/复制转写/空闲/录音中”并移除 3 条旧录音状态替换），页面契约测试和 `android_font_scale_check.py` 主界面期望同步更新。原生壳头部改为品牌图标 + `TinyASR` + 短副标题，底部改为三按钮浮动操作坞并移除重复的复制按钮；原 `copyTranscript()` 逻辑未改。识别算法、WASM、模型清单与权限未改。
+
+31. **v1.8.26 外观主题与诊断日志增强（WASM/模型/权限未改）**：`AppSettings` 新增 `theme_mode` 偏好（`auto`/`light`/`dark`）；`MainActivity.attachBaseContext` 在加载资源前按偏好覆盖 Activity 的 `uiMode` 夜间位（不修改系统设置），使原生 `values-night`、系统对话框与 WebView `prefers-color-scheme` 同步切换。菜单末尾新增“外观主题（跟随系统 / 浅色 / 深色）”，切换前与界面语言相同地确认，并在录音中、重新转写或下载进行时阻止切换。诊断日志改为全屏控制台窗口（保留标准 AlertDialog 的标题与按钮节点以保证无障碍与回归测试可用），日志正文使用圆角弱表面面板，保留原始文本并对 ERROR/WARN/INFO/DEBUG 级别标记着色；新增“全部/错误/警告/信息”筛选 chips（复用 `LogFilter` 的 `level:` 查询并与搜索、分页组合），日志视图高度在窗口显示后按剩余视口自适应（小屏/超大字体由外层 ScrollView 滚动），并缩短分页列宽以在 200% 字体下保持全部操作按钮可见。原生“编辑/时间轴/模型缓存”操作按钮增加线性图标；欢迎引导、首次准备失败与离线说明对话框改为底部面板呈现（保留标准 AlertDialog 的标题、消息、按钮语义与测试节点，并设可滚动消息区适配大字体）。新增原生英文映射 12 条，`tools/ui_i18n_en.json` 由 643 增至 655 条并重新生成 `UiText.java`；`android_font_scale_check.py` 扩展为 13 个菜单项并新增外观主题单选对话框可达性检查（`theme_dialog=checked`）。页面资源与 WASM 未改。
 
 ## 本应用新增代码的许可
 

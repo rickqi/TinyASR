@@ -11,7 +11,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.IBinder;
 
 /**
@@ -80,7 +79,6 @@ public class BackgroundRecordingService extends Service {
     }
 
     private void createChannel() {
-        if (Build.VERSION.SDK_INT < 26) return;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
@@ -97,17 +95,14 @@ public class BackgroundRecordingService extends Service {
     private Notification buildNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open = PendingIntent.getActivity(this, 1, openIntent, flags);
 
         Intent stopIntent = new Intent(this, BackgroundRecordingService.class);
         stopIntent.setAction(ACTION_STOP);
         PendingIntent stop = PendingIntent.getService(this, 2, stopIntent, flags);
 
-        Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
-                ? new Notification.Builder(this, CHANNEL_ID)
-                : new Notification.Builder(this);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID);
         b.setContentTitle(t("TinyASR 正在后台录音"))
                 .setContentText(t("点此返回应用；转写仍在本机进行"))
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -116,7 +111,7 @@ public class BackgroundRecordingService extends Service {
                 .setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_menu_close_clear_cancel, t("停止录音"), stop).build());
-        if (Build.VERSION.SDK_INT >= 21) b.setCategory(Notification.CATEGORY_SERVICE);
+        b.setCategory(Notification.CATEGORY_SERVICE);
         return b.build();
     }
 
@@ -124,8 +119,7 @@ public class BackgroundRecordingService extends Service {
         try {
             Intent i = new Intent(context, BackgroundRecordingService.class);
             i.setAction(ACTION_START);
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i);
-            else context.startService(i);
+            context.startForegroundService(i);
         } catch (Throwable t) {
             DiagLog.e("bg", "cannot request background recording service: " + t);
         }

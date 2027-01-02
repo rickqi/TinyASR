@@ -93,8 +93,7 @@ public class DownloadService extends Service {
         try {
             Intent i = new Intent(context, DownloadService.class);
             i.setAction(ACTION_START);
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i);
-            else context.startService(i);
+            context.startForegroundService(i);
         } catch (Throwable t) {
             // e.g. Android 12+ background-start restrictions; downloads still work while the app is visible.
             DiagLog.w("dl", "cannot start download foreground service: " + t);
@@ -182,8 +181,7 @@ public class DownloadService extends Service {
         if (foreground) {
             foreground = false;
             try {
-                if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
-                else stopForeground(true);
+                stopForeground(STOP_FOREGROUND_REMOVE);
             } catch (Throwable ignored) { }
         }
         stopSelf();
@@ -199,7 +197,6 @@ public class DownloadService extends Service {
     }
 
     private void createChannel() {
-        if (Build.VERSION.SDK_INT < 26) return;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
@@ -214,8 +211,7 @@ public class DownloadService extends Service {
     }
 
     private Notification buildNotification(Snapshot snap) {
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -242,9 +238,7 @@ public class DownloadService extends Service {
             text.append(" · ").append(snap.paused).append(t(" 个已暂停"));
         }
 
-        Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
-                ? new Notification.Builder(this, CHANNEL_ID)
-                : new Notification.Builder(this);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID);
         b.setContentTitle(title)
                 .setContentText(text.toString())
                 .setSmallIcon(android.R.drawable.stat_sys_download)
@@ -254,7 +248,7 @@ public class DownloadService extends Service {
                 .setShowWhen(false);
         if (snap.total > 0) b.setProgress(100, pct, false);
         else b.setProgress(0, 0, true);
-        if (Build.VERSION.SDK_INT >= 21) b.setCategory(Notification.CATEGORY_PROGRESS);
+        b.setCategory(Notification.CATEGORY_PROGRESS);
 
         if (snap.running > 0) {
             Intent pause = new Intent(this, DownloadService.class).setAction(ACTION_PAUSE_ALL);

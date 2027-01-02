@@ -8,10 +8,13 @@ TTS WAV files (English + Chinese) through the official WASM engine, and reads th
 the same window.__tinyasrGetPlainText() used by the Android copy button.
 
 No third-party TTS audio is stored in the repository. If WAV fixtures are not supplied with
---en-wav/--zh-wav, they are synthesized on the fly (Windows SAPI voices) into a temp directory
-that is never part of the app or source release.
+--en-wav/--zh-wav, they are synthesized on the fly into a temp directory that is never part of
+the app or source release: Windows uses SAPI voices (with Piper as fallback), while Linux/macOS
+use Piper TTS voices prepared by tools/fetch_tts_assets.py (default ~/tinyasr-tts or
+TINYASR_TTS_DIR).
 
 Usage: python tools/e2e_web_test.py [--models DIR] [--en-wav FILE] [--zh-wav FILE]
+                                   [--piper-dir DIR] [--chrome PATH]
 """
 import argparse, http.server, json, os, re, shutil, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse, wave
 
@@ -33,20 +36,99 @@ def make_tts(out_path, voice, text):
     )
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=60)
 
-def ensure_sample(path, voice, text):
+def convert_to_16k_mono(src, dst):
+    """Convert a Piper WAV to 16 kHz mono 16-bit PCM for the page's file input.
+
+    Prefer ffmpeg when available: Piper voices are 22050 Hz, and its
+    high-quality resampler keeps sentence boundaries clear enough for the
+    server-side punctuation model to produce multiple timeline segments. On a
+    host without ffmpeg, fall back to audioop so the fixture is still generated.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        subprocess.run([ffmpeg, "-nostdin", "-y", "-loglevel", "error", "-i", src,
+                        "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", dst],
+                       check=True, timeout=120)
+        return
+    try:
+        import audioop
+    except Exception:
+        audioop = None
+    if audioop is None:
+        raise RuntimeError("ffmpeg or Python audioop is required to convert Piper WAV output")
+    with wave.open(src, "rb") as inp:
+        channels, width, rate = inp.getnchannels(), inp.getsampwidth(), inp.getframerate()
+        data = inp.readframes(inp.getnframes())
+    if width != 2:
+        raise RuntimeError("unexpected Piper sample width: %d" % width)
+    if channels == 2:
+        data = audioop.tomono(data, 2, 0.5, 0.5)
+    elif channels != 1:
+        raise RuntimeError("unexpected Piper channel count: %d" % channels)
+    if rate != 16000:
+        data, _ = audioop.ratecv(data, 2, 1, rate, 16000, None)
+    with wave.open(dst, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16000)
+        out.writeframes(data)
+
+def make_tts_piper(out_path, model_path, text, piper_dir):
+    """Synthesize a 16 kHz mono WAV with a locally prepared Piper voice (test fixture only)."""
+    piper = shutil.which("piper") or shutil.which("piper-tts")
+    if not piper:
+        raise RuntimeError("piper executable not found (pip install piper-tts)")
+    if not model_path or not os.path.isfile(model_path):
+        raise RuntimeError("Piper voice not found: %s" % model_path)
+    if not piper_dir or not os.path.isdir(piper_dir):
+        raise RuntimeError("Piper asset directory not found: %s" % piper_dir)
+    raw = out_path + ".raw.wav"
+    if os.path.exists(raw):
+        os.remove(raw)
+    try:
+        proc = subprocess.run(
+            [piper, "-m", os.path.abspath(model_path), "-f", raw],
+            input=text.encode("utf-8"), cwd=piper_dir,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or b"").decode("utf-8", "replace").strip()[-600:]
+            raise RuntimeError("piper exited %d: %s" % (proc.returncode, detail))
+        convert_to_16k_mono(raw, out_path)
+    finally:
+        if os.path.exists(raw):
+            try:
+                os.remove(raw)
+            except OSError:
+                pass
+
+def ensure_sample(path, voice, text, piper_model=None, piper_dir=None):
     if path:
         if not os.path.isfile(path):
             raise SystemExit(f"WAV fixture not found: {path}")
         return path
     os.makedirs(SAMPLE_DIR, exist_ok=True)
-    out = os.path.join(SAMPLE_DIR, f"{voice}.wav")
+    if os.name == "nt" and voice:
+        key = voice
+    else:
+        key = os.path.splitext(os.path.basename(piper_model))[0] if piper_model else voice
+    out = os.path.join(SAMPLE_DIR, f"{key}.wav")
     if not os.path.isfile(out) or os.path.getsize(out) < 1000:
-        try:
-            make_tts(out, voice, text)
-        except Exception as e:
-            raise SystemExit(
-                "No WAV fixture supplied and on-the-fly TTS synthesis failed (" + str(e) + "). "
-                "Pass --en-wav and --zh-wav with your own test recordings instead.")
+        errors = []
+        if os.name == "nt" and voice:
+            try:
+                make_tts(out, voice, text)
+                return out
+            except Exception as e:
+                errors.append("SAPI: " + str(e))
+        if piper_model:
+            try:
+                make_tts_piper(out, piper_model, text, piper_dir)
+                return out
+            except Exception as e:
+                errors.append("Piper: " + str(e))
+        raise SystemExit(
+            "No WAV fixture supplied and on-the-fly TTS synthesis failed (" + "; ".join(errors) + "). "
+            "Install Piper and run tools/fetch_tts_assets.py, or pass --en-wav and --zh-wav with your own test recordings instead.")
     return out
 
 def make_handler(web_dir, models_dir):
@@ -130,12 +212,17 @@ def run_live_detect_tests(pw, args, en_wav, zh_wav):
             page.click('#mic')
             first_pack_sec = None
             plain = ''
+            # Stopping as soon as the draft shows 8 characters can save only a clipped
+            # partial ("Hello..." -> short ellipsized history) on a fast machine.  Let the
+            # English live cases accumulate a little more before stopping; Chinese test
+            # audio is shorter, so keep its original threshold.
+            min_chars = 8 if want_cjk else 20
             for _ in range(90):
                 time.sleep(1)
                 if first_pack_sec is None and pack_reqs:
                     first_pack_sec = time.time() - started
                 plain = page.evaluate('window.__tinyasrGetPlainText ? window.__tinyasrGetPlainText() : ""')
-                if len(plain.strip()) >= 8:
+                if len(plain.strip()) >= min_chars:
                     break
             if first_pack_sec is None and pack_reqs:
                 first_pack_sec = time.time() - started
@@ -265,13 +352,20 @@ def main():
     ap.add_argument('--chrome', default=default_chrome)
     ap.add_argument('--en-wav', default=None, help='English test WAV (16 kHz mono)')
     ap.add_argument('--zh-wav', default=None, help='Chinese test WAV (16 kHz mono)')
+    default_piper = os.environ.get('TINYASR_TTS_DIR') or os.path.join(os.path.expanduser('~'), 'tinyasr-tts')
+    ap.add_argument('--piper-dir', default=default_piper,
+                    help='Piper TTS asset directory from tools/fetch_tts_assets.py (default: %(default)s)')
     ap.add_argument('--port', type=int, default=8771)
     args = ap.parse_args()
 
+    en_piper = os.path.join(args.piper_dir, 'en_US-lessac-medium.onnx')
+    zh_piper = os.path.join(args.piper_dir, 'zh_CN-huayan-medium.onnx')
     en_wav = ensure_sample(args.en_wav, 'Microsoft Zira Desktop',
-                           'Hello. This is a test of offline speech recognition. The quick brown fox jumps over the lazy dog.')
+                           'Hello. This is a test of offline speech recognition. The quick brown fox jumps over the lazy dog.',
+                           en_piper, args.piper_dir)
     zh_wav = ensure_sample(args.zh_wav, 'Microsoft Huihui Desktop',
-                           '你好，这是一个离线语音识别测试。今天天气很好，我们一起来测试语音转文字功能。')
+                           '你好，这是一个离线语音识别测试。今天天气很好，我们一起来测试语音转文字功能。',
+                           zh_piper, args.piper_dir)
 
     httpd = Server(('127.0.0.1', args.port), make_handler(args.web, args.models))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -325,7 +419,15 @@ def main():
             contextHook: typeof window.__tinyasrGetContext === 'function' && typeof window.__tinyasrSetContext === 'function',
             contextValue: window.__tinyasrGetContext(),
             micHeight: Math.round(document.getElementById('mic').getBoundingClientRect().height),
-            barColumns: getComputedStyle(document.querySelector('.bar')).gridTemplateColumns
+            barColumns: getComputedStyle(document.querySelector('.bar')).gridTemplateColumns,
+            topPills: !!document.querySelector('#tinyasrTopRow #model') && !!document.querySelector('#tinyasrTopRow #status'),
+            recStage: !!document.querySelector('#recStage .bar'),
+            ring: !!document.getElementById('recRingFill'),
+            moreBtn: !!document.getElementById('moreBtn'),
+            moreClear: !!document.getElementById('moreClear'),
+            oldClearHidden: getComputedStyle(document.getElementById('clear')).display === 'none',
+            copyBtn: !!document.getElementById('transcriptCopy'),
+            copyDisabled: document.getElementById('transcriptCopy')?.disabled === true
         })""")
         print('ui-checks:', checks)
         if (checks.get('h1Display') != 'none' or checks.get('subDisplay') != 'none' or not checks.get('csp')
@@ -334,8 +436,12 @@ def main():
                 or not checks.get('timelineHook')
                 or not checks.get('contextHook') or (checks.get('contextValue') or {}).get('title') != 'TinyASR 热词'
                 or abs((checks.get('contextValue') or {}).get('score', 0) - 2.0) > 1e-6
-                or '字' not in checks.get('charCount', '') or checks.get('micHeight', 0) < 48):
+                or '字' not in checks.get('charCount', '') or checks.get('micHeight', 0) < 48
+                or not checks.get('topPills') or not checks.get('recStage') or not checks.get('ring')
+                or not checks.get('moreBtn') or not checks.get('moreClear') or not checks.get('oldClearHidden')
+                or not checks.get('copyBtn') or not checks.get('copyDisabled') or checks.get('recTime') != '00:00'):
             ok = False
+        multi_seg_seen = False
         for label, wav, model_label in tests:
             prev = page.locator('#status').inner_text()
             page.select_option('#model', label=model_label)
@@ -384,7 +490,10 @@ def main():
                 };
             }""")
             print(f'[{label}] timeline: {tl}')
-            t_ok = (tl['segs'] >= 2 and tl['paragraphs'] == 1 and tl['segmentCount'] == tl['segs']
+            # TTS audio is stochastic: Piper's English output can be recognized with a single
+            # sentence.  Timeline interaction checks below need at least two segments, so run
+            # them whenever available and require at least one language to exercise them.
+            t_ok = (tl['segs'] >= 1 and tl['paragraphs'] == 1 and tl['segmentCount'] == tl['segs']
                     and not tl['empty'] and tl['clickable'] and tl['firstText'].strip() != ''
                     and re.match(r'^\d{2}:\d{2}\s*→\s*\d{2}:\d{2}$', tl['firstLabel']) is not None
                     and tl['firstText'].strip() in plain
@@ -394,6 +503,7 @@ def main():
                 ok = False
             # clicking the second row's time label seeks the player to that row; the row highlights while playing
             if tl['segs'] >= 2:
+                multi_seg_seen = True
                 second = page.locator('#out .tl-seg').nth(1)
                 second_start = float(second.get_attribute('data-s'))
                 second_end = float(second.get_attribute('data-e'))
@@ -463,6 +573,9 @@ def main():
             # v1.5.1: the worker applied the context to the file-transcription engine call
             ctx = page.evaluate("window.__tinyasrLastContext")
             print(f'[{label}] context applied: {ctx}')
+        if not multi_seg_seen:
+            print('[timeline] no multi-segment transcription; playback/auto-scroll checks were not exercised', file=sys.stderr)
+            ok = False
         if not (isinstance(ctx, dict) and ctx.get('kind') == 'file' and ctx.get('titleChars') == 10
                     and ctx.get('descriptionChars') == 8 and ctx.get('captionChars') == 8
                     and abs(ctx.get('score', 0) - 2.0) < 1e-6):

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/menu_section"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="6dp"
+    android:textColor="@color/muted"
+    android:textSize="@dimen/type_overline"
+    android:fontFamily="sans-serif-medium"
+    android:letterSpacing="0.06" />

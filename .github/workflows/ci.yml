@@ -30,9 +30,13 @@ jobs:
         include:
           - os: windows-latest
             e2e: true
+            tts: sapi
+            sast: false
             chrome_path: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
           - os: ubuntu-latest
-            e2e: false
+            e2e: true
+            tts: piper
+            sast: true
             chrome_path: /usr/bin/google-chrome
 
     env:
@@ -133,11 +137,31 @@ jobs:
         if: matrix.e2e
         run: python -m pip install playwright
 
+      - name: Install Linux E2E TTS dependencies
+        shell: pwsh
+        if: matrix.e2e && matrix.tts == 'piper'
+        run: |
+          python -m pip install "piper-tts==1.9.3" "transformers==5.13.0" "sentence-stream==1.4.0" "unicode-rbnf==2.5.2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $piper = Get-Command piper -ErrorAction SilentlyContinue
+          if (-not $piper) { throw 'piper executable not found after pip install' }
+          Write-Host "piper=$($piper.Source)"
+          $ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
+          if (-not $ffmpeg) { throw 'ffmpeg not found; it is required to convert Piper WAV output' }
+          Write-Host "ffmpeg=$($ffmpeg.Source)"
+
       - name: Restore verified model fixtures
         uses: actions/cache@v4
         with:
           path: ~/tinyasr-models
           key: tinyasr-models-${{ hashFiles('app/src/main/assets/model-manifest.json') }}
+
+      - name: Restore Piper TTS fixtures
+        if: matrix.e2e && matrix.tts == 'piper'
+        uses: actions/cache@v4
+        with:
+          path: ~/tinyasr-tts
+          key: tinyasr-tts-${{ hashFiles('tools/fetch_tts_assets.py') }}
 
       - name: Fetch and verify official model fixtures
         shell: pwsh
@@ -147,6 +171,18 @@ jobs:
             --mirror https://huggingface.co --mirror https://hf-mirror.com
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "TINYASR_MODELS_DIR=$dest" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Prepare Piper TTS fixtures
+        if: matrix.e2e && matrix.tts == 'piper'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $HOME 'tinyasr-tts'
+          python tools/fetch_tts_assets.py --dest $dest `
+            --mirror https://huggingface.co --mirror https://hf-mirror.com `
+            --hf-endpoint https://huggingface.co
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "TINYASR_TTS_DIR=$dest" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "HF_ENDPOINT=https://huggingface.co" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run CI helper unit tests
         shell: pwsh
@@ -167,7 +203,8 @@ jobs:
             '-WithLint', '-ModelsDir', $env:TINYASR_MODELS_DIR
           )
           $runE2e = ('${{ matrix.e2e }}' -eq 'true')
-          if ($runE2e) {
+          $tts = '${{ matrix.tts }}'
+          if ($runE2e -and $tts -eq 'sapi') {
             $voices = @()
             try {
               Add-Type -AssemblyName System.Speech
@@ -195,6 +232,30 @@ jobs:
             Write-Host "::error title=Host gate failed (exit $gateCode)::$tail"
             exit $gateCode
           }
+
+      - name: Install pinned SAST tool
+        shell: pwsh
+        if: matrix.sast
+        run: |
+          python -m pip install "semgrep==1.190.0"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $semgrep = Get-Command semgrep -ErrorAction SilentlyContinue
+          if (-not $semgrep) { throw 'semgrep executable not found after pip install' }
+          Write-Host "semgrep=$($semgrep.Source)"
+
+      - name: Run SAST (report-only)
+        shell: pwsh
+        if: matrix.sast
+        run: python tools/sast_scan.py --out build/sast
+
+      - name: Upload SAST report
+        if: always() && matrix.sast
+        uses: actions/upload-artifact@v4
+        with:
+          name: sast-${{ matrix.os }}
+          path: build/sast
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Android Lint report
         if: always()

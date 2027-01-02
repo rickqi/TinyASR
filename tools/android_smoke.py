@@ -12,7 +12,9 @@ Covers the native shell without network or model downloads:
   Wi-Fi-only and quota controls -> background recording policy Stop -> Continue -> Stop -> clean exit.
 
 It intentionally leaves real model downloads, transcription and -no-audio fallback automation to
-Chrome E2E and manual device checks.
+Chrome E2E/manual device checks and the optional emulator integration check in
+android_runtime_check.py; large-font (200%) and 48dp touch-target layout automation lives in the
+optional emulator check android_font_scale_check.py.
 Requires only Python 3 stdlib, adb and (when --avd is used) the Android emulator.
 
 Examples:
@@ -205,13 +207,25 @@ class Smoke:
                         last = xml[:200]
                         time.sleep(0.5)
                         continue
+                    parents = {}
+                    for parent in root.iter():
+                        for child in parent:
+                            parents[child] = parent
                     nodes = []
                     for n in root.iter("node"):
+                        ancestor_bounds = []
+                        ancestor = parents.get(n)
+                        while ancestor is not None:
+                            b = ancestor.attrib.get("bounds")
+                            if b:
+                                ancestor_bounds.append(b)
+                            ancestor = parents.get(ancestor)
                         nodes.append({
                             "text": n.attrib.get("text", ""),
                             "desc": n.attrib.get("content-desc", ""),
                             "rid": n.attrib.get("resource-id", ""),
                             "bounds": n.attrib.get("bounds", ""),
+                            "ancestor_bounds": ancestor_bounds,
                             "cls": n.attrib.get("class", ""),
                             "enabled": n.attrib.get("enabled", ""),
                             "checked": n.attrib.get("checked", ""),
@@ -415,15 +429,7 @@ class Smoke:
                 "log_cleared": log_cleared, "log_has_app_start": "app process start" in log}
 
     def open_logs_dialog(self):
-        menu, _ = self.wait_ui(lambda n: n["rid"] == PACKAGE + ":id/btn_logs",
-                               self.args.timeout, "menu button")
-        self.tap(menu)
-        item, _ = self.wait_ui(
-            lambda n: (self.norm(n["text"]).startswith("diagnostic log")
-                       or self.norm(n["text"]).startswith("诊断日志"))
-            and "refresh" not in self.norm(n["text"]) and "刷新" not in self.norm(n["text"]),
-            self.args.timeout, "menu diagnostic entry")
-        self.tap(item)
+        self.open_menu_entry("diagnostic log", "诊断日志", "menu diagnostic entry")
         refresh, nodes = self.wait_ui(
             lambda n: self.norm(n["text"]) in ("refresh", "刷新")
             or self.norm(n["desc"]) in ("refresh", "刷新"),
@@ -435,11 +441,32 @@ class Smoke:
         menu, _ = self.wait_ui(lambda n: n["rid"] == PACKAGE + ":id/btn_logs",
                                timeout, "menu button")
         self.tap(menu)
-        item, _ = self.wait_ui(
-            lambda n: self.norm(n["text"]).startswith(en_prefix.lower())
-            or self.norm(n["text"]).startswith(zh_prefix),
-            timeout, label)
-        self.tap(item)
+        deadline = time.time() + timeout
+        last = []
+        while time.time() < deadline:
+            last = self.dump_ui()
+            for n in last:
+                if n["rid"] == PACKAGE + ":id/select_dialog_listview":
+                    continue
+                text = self.norm(n["text"])
+                if text.startswith(en_prefix.lower()) or text.startswith(zh_prefix):
+                    self.tap(n)
+                    return
+            lst = next((n for n in last if n["rid"] == PACKAGE + ":id/select_dialog_listview"), None)
+            if lst is not None:
+                m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", lst["bounds"])
+                if m:
+                    x1, y1, x2, y2 = map(int, m.groups())
+                    x = (x1 + x2) // 2
+                    span = y2 - y1
+                    self.adb_cmd("shell", "input", "swipe", str(x),
+                                 str(y2 - max(40, span // 4)), str(x),
+                                 str(y1 + max(40, span // 4)), "450", timeout=20)
+                    time.sleep(0.8)
+                    continue
+            time.sleep(0.7)
+        sample = "; ".join(sorted({n["text"] or n["desc"] for n in last if n["text"] or n["desc"]})[:16])
+        raise RuntimeError("timed out waiting for %s (visible=%s)" % (label, sample[:600]))
 
     def wait_log_dialog(self, timeout=12):
         return self.wait_nodes(
@@ -688,6 +715,18 @@ class Smoke:
             if count is not None and count > 100 and page and page[1] >= 2:
                 break
             refresh = self.find_button(nodes, ["Refresh", "刷新"])
+            if refresh is None:
+                # The refresh button sits above the growing log box and can be
+                # missing from one accessibility dump while the dialog re-lays
+                # out. Re-read the hierarchy before treating it as a failure.
+                self.log("Refresh button transiently missing while growing log; re-reading UI")
+                deadline = time.time() + 8
+                while time.time() < deadline:
+                    time.sleep(0.5)
+                    nodes = self.dump_ui()
+                    refresh = self.find_button(nodes, ["Refresh", "刷新"])
+                    if refresh is not None:
+                        break
             if refresh is None:
                 raise RuntimeError("Refresh button missing while growing log")
             for _ in range(30):

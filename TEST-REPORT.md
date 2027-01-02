@@ -1,6 +1,542 @@
-# TinyASR Android 构建与验证记录（当前源码 v1.8.7，开发调试版）
+# TinyASR Android 构建与验证记录（当前源码 v1.8.29，开发调试版）
 
 > **当前节奏（2026-12-31 用户决定）**：暂不进行正式签名发布，只提供开发调试 APK（复用既有 Android Debug 证书、`android:debuggable=true`；不签发新证书）；**每个版本递增后生成并保留一份 `dist/TinyASR-Android-<version>-debug.apk` 与 `.sha256`，只用于测试**。正式签名待原发布密钥可用后再进行。实体真机已安装 1.7 且运行正常、可获取日志，仍不进行实体设备 adb 连接、推送或直接安装 APK；64 项真机验证暂缓。以下历史段落中的“延后至 v2.0 前”为当时记录。
+
+## v1.8.29 菜单列表风格优化：圆角分组卡片、双行条目与图标（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`，不能覆盖安装正式版 1.7.0。与 1.8.28 相比，本版重做原生菜单列表的视觉与信息层级：由单列长文本改为圆角卡片内的分组双行条目（40dp 图标底+22dp accent 矢量图标、简洁标题、说明副标题、右侧箭头），并同步字体检查/冒烟脚本；识别算法、WASM、模型清单、页面与 7 项权限未改。
+
+### 改动
+
+- **菜单适配器与分组**：`MainActivity.showMenuDialog()` 由 `setItems()` 长文本列表改为自定义 `MenuAdapter`（`BaseAdapter` 双视图类型）与 `MenuRow`，保留 AlertDialog 标题“菜单 · 版本”、`select_dialog_listview` 与底部“关闭”按钮语义；动作抽取为 `handleMenuAction(int)`，索引 0–13 不变。14 项分 3 组：**功能与数据**（0 功能与更新、1 下载与缓存、2 录音文件、3 转写时间轴、4 录制与后台设置）；**工具与隐私**（5 隐私与安全、6 页面转写历史、7 诊断日志、8 识别上下文、9 开源许可与声明、10 隐私政策）；**界面与提示**（11 界面语言、12 外观主题、13 分屏与折叠屏使用提示）。列表去除分隔线（`setDivider(null)`/`setDividerHeight(0)`/`setClipToPadding(false)`）。
+- **资源**：`bg_menu_dialog.xml`（`surface` 填充、28dp 圆角）、`bg_menu_icon.xml`（`surface_soft`、13dp 圆角）、13 个新矢量 `ic_menu_chevron/features/download/recordings/settings/shield/history/log/license/policy/language/theme/guide.xml`（accent 填充、chevron muted）；`item_menu_row.xml`（最小高 64dp，40dp 图标底+22dp 图标，`text1` 15sp sans-serif-medium、`text2` 12sp muted 最多 2 行/尾部省略，右侧 18dp 箭头，`foreground="?android:attr/selectableItemBackground"` 水波纹避免 Overdraw）；`item_menu_section.xml`（`menu_section` 11sp muted、sans-serif-medium、letterSpacing 0.06）。
+- **窗口宽度修复**：`applyMenuDialogWidth(Window)` 取 `max(resources.widthPixels, API30+ getMaximumWindowMetrics().getBounds().width())` 的 94% 与 560dp 上限的较小值，在 `setOnShowListener` 与 `decor.post` 各应用一次。原因：该 AVD 使用 `wm size` 覆盖（物理 320×640→1080×1920、资源指标宽 320px），首次探针卡片仅 301px 宽、标题逐字换行；修复后卡片约 1015px（94% 屏宽）。
+- **文案与生成物**：14 个简洁标题+14 个副标题+3 个分组标题；新增 21 条映射、移除 8 条不再使用的旧长菜单标签（1.8.26 起的 8 个长标签），`UiText`/`tools/ui_i18n_en.json` 670→**683**（`UiText.java` 740 行）；“识别上下文”保留 ` · 已设置` 后缀；英文无 CJK、占位符检查通过。Java **28 个类 / 11,767 行**（`MainActivity.java` 5,238 行，+167 行）。
+- **测试工具**：`tools/android_font_scale_check.py` **2343 行**：`MENU_ITEMS` 改用简洁标题、新增 `MENU_SECTIONS` 3 组；`check_menu()` 去掉“首屏固定 5 项”假设（只要求有可见项并记录数量；200% 下为 5/14），滚动上限 12→24，收集 `menu_section` 并断言 3 个分组标题全部可达，仍要求 14 项完整可见、每行 ≥48dp、CLOSE 可见；`visible_menu_items()` 改为按整行容器高度校验（`Smoke.dump_ui()` 新增 `ancestor_bounds`，取列表视口内最大祖先，修正 200% 下标题 `text1` 高 95px<126px 而整行 168px 的误判）；`open_menu_item()` 上限 24。`tools/android_smoke.py` **1235 行**：`dump_ui()` 增加 `ancestor_bounds`；`open_menu_entry()`/`open_logs_dialog()` 在 `select_dialog_listview` 内滚动查找目标文本再点击（菜单/诊断仍各 2 次点击、91 步不变）。
+- **单元测试与变更日志**：`tools/java-tests/UiTextTest.java` 隐私菜单断言由 `隐私与安全（敏感模式）` 改为 `隐私与安全`（英文 `Privacy & security`）。`CHANGELOG.md`/`CHANGELOG_en.md` 与包内副本同步 1.8.29 说明，英文无 CJK。默认构建版本升至 1.8.29/53。
+- **截图与文档**：`docs/screenshots/` 20 张 PNG 更新为 1.8.29 界面（含中文/English 菜单顶部与底部、深色主题等；4 张菜单图在最终 `dist/` APK 复采），README/DEVELOPMENT 截图章节同步。
+
+### 验证（最终 APK）
+
+- **构建**：独立临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.29/53，既有 Android Debug 密钥库）均为 **1,101,780 字节 / `41d50befd4660e6559372ba3d8675461b7f6ec2070d33f36a06e75d81db5eb15`**，字节一致；`dist/TinyASR-Android-1.8.29-debug.apk.sha256` 匹配。过期探针 `build/verification/TinyASR-Android-1.8.29-probe-debug.apk`（`f372ce82…`）不是交付物。日志 `debug-build-1.8.29-1.log`/`-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（**54 条目**、7 项权限、`application-debuggable=true`；badging versionCode 53 / versionName 1.8.29）；包内 CHANGELOG/CHANGES/PRIVACY/THIRD_PARTY_NOTICES 与仓库一致，英文文档无 CJK。日志 `apk-check-1.8.29-debug.log`、`badging-1.8.29-debug.txt`。
+- **回归（冻结源码快照）**：`JAVA_TESTS_OK` **351**（首次 `UiTextTest` 因旧隐私菜单断言失败，更新断言后重跑通过）；`PATCH_TEST_OK`（**683** native 映射/675 wrapped distinctive literals；页面 144,096/143,791 字节与哈希 `63d4bdab…`/`942eb3f7…` 未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.29 (53)`（`-SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint`，首次因 JVM 失败连带失败，修复后重跑通过）。
+- **SAST（WSL，最终源码）**：Semgrep 1.190.0、9 规则、73 文件、0 ERROR、2 条有意保留 WARNING：`MainActivity.java:693`（JS enabled）与 `:725`（addJavascriptInterface）。日志 `sast-1.8.29.log`、`sast-summary-1.8.29.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh=18`、`live-en=52`、`live-saved=29`；长中文 26s 音频/92 字/5 段/elapsed 27.2s。日志 `e2e-1.8.29-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh=15`、`live-en=33`、`live-saved=33`；长中文 25s 音频/105 字/6 段/elapsed 26.2s。日志 `e2e-1.8.29-linux-piper-auto.log`。
+- **字体/触控/主题/语言/向导检查（最终 1.8.29 APK，`--serial --isolate-offline`）**：`FONT_SCALE_CHECK_OK ... main_buttons=4 menu_items=14 ... theme_cycle=checked theme_persist=checked language_cycle=checked language_persist=checked adaptive_guide=checked ... ui_actions=80`。关键日志：`menu top: title 'Menu · 1.8.29 (53)', 5/14 items fully visible, CLOSE 269x143px`；`menu scroll: all 14/14 items fully visible at >=48dp across 3 section headers; CLOSE remained visible`；`cleanup readback: font_scale='1.0'`；`network state restored: airplane_mode_on=0 wifi_on=1 mobile_data=1`。本版仅以既有 `emulator-5554` 的 `--serial` 完成，**未重跑 `--avd` 自启停与独立冷启动**；过程：第一次因标题高度误判失败，修复测试工具（未改 APK）后通过；重复启动 AVD 因同 AVD 已有实例报 FATAL，未影响 `--serial` 运行。日志 `fontcheck-1.8.29.log`（已覆盖为最终通过版）、`fontcheck-1.8.29-probe.log`（探针）。
+- **升级与冒烟（Android 15 AVD，最终 APK）**：先 `adb install -r -d` 回装 1.8.28/52 保留数据，再升级 1.8.29/53；`firstInstallTime=2026-12-31 09:12:15` 保留，`settings.xml` 前后均 **261 字节**且内容一致（`onboarded=true`、`theme_mode=auto`、`ui_language=auto`、`adaptive_guide_seen=true`）；`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`，`font_scale=1.0`、网络 `0/1/1`。日志 `upgrade-1.8.28-to-1.8.29-debug.log`、`smoke-1.8.29-debug.log`。
+- **普通字体视觉**：本版英文菜单截图 `build/verification/menu-1.8.29-en.png`（probe2 上抓取，界面与最终一致）已目视确认圆角卡片、分组标题、图标、双行标题/副标题与箭头；中文菜单顶部/底部 `docs/screenshots/04-menu-zh.png`、`20-menu-zh-bottom.png` 已目视确认。首次截图暴露窄卡片问题（301px），修复宽度后卡片恢复约 1015px（94% 屏宽）并通过 20 张截图展示。
+
+### 限制
+
+- 普通字体截图由 AVD 手工/并发截屏流程采集，非自动像素回归；自动字体检查仅覆盖 200% 字体、指定语言/主题路径中的菜单项可达性与整行高度，未逐一截图对比全部主题/语言组合。
+- 本版未重跑 `--avd` 自启停与独立冷启动持久性；1.8.13 `tools/android_runtime_check.py`（破坏性、非默认 CI）自 1.8.14 起未重跑；字体检查仍仅模拟器、破坏性、非默认 CI。
+- `CHANGELOG.md`/`CHANGELOG_en.md` 中字体检查/冒烟工具行数记录了修复前基线（2326/1223），最终工具为 2343/1235；外部文档与 `TEST-REPORT.md` 采用最终行数；为避免更改最终 APK 哈希未再重建。
+- 其余既有边界保持：自动断言未覆盖真实 TalkBack/小屏/分屏/折叠屏、真机 64 项（无实体设备）、Material 3、E-02 上游 i18n 化、托管 CI/SAST 实际运行（未推送）与 macOS E2E。未提交/推送；未生成 1.8.29 源码包/发布清单；正式发布物仍为 1.7.0，调试包不能覆盖正式版。
+
+## v1.8.28 分屏/折叠屏适配向导与首次提示（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`，不能覆盖安装正式版 1.7.0。与 1.8.27 相比，新增原生“分屏与折叠屏使用提示”3 步底部面板（菜单第 14 项）、`adaptive_guide_seen` 本机偏好、进入多窗口/窗口形态变化且空闲时的一次性自动提示，以及字体检查 `check_adaptive_guide()`；识别算法、WASM、模型清单与 7 项权限未改。Java 现为 **28 个类 / 11,600 行**（`MainActivity.java` 5,084 行，较 1.8.27 +136 行）；`UiText` 与 `tools/ui_i18n_en.json` 由 655 增至 **670** 条（+15，`UiText.java` 重新生成 727 行）；`tools/web_i18n_en.json` 103 条；页面仍为 144,096/143,791 字节；`tools/android_font_scale_check.py` **2301 行**。未生成 1.8.28 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **向导（菜单第 14 项）**：`showAdaptiveGuideStep()` 使用原生 AlertDialog 与既有 `applyBottomSheet()` / `ensureAlertButtonPanelVisible()` 呈现 3 步底部面板（420dp 高度上限、内容可滚动）。步骤 1/3 说明支持 Android 分屏/自由窗口/折叠屏展开折叠、窗口大小变化保留当前页面/转写/录音状态、空间较小时主页面与对话框自适应并可滚动；步骤 2/3 说明录音需要麦克风可用，切到其他应用按“录制与后台设置”策略默认停止并释放（后台继续需通知权限与前台服务），分屏下两个应用不能同时独占麦克风，来电/耳机拔出仍自动停止；步骤 3/3 说明小屏/大字体按钮保持 ≥48dp 与对话框可滚动、键盘遮挡可收起或滚动、菜单 →“分屏与折叠屏使用提示”可重新查看、只在本机记录是否已读。按钮为“下一步/完成”与“关闭”，按返回取消也可关闭。
+- **持久化与自动提示**：`AppSettings` 新增 `KEY_ADAPTIVE_GUIDE_SEEN="adaptive_guide_seen"`、`adaptiveGuideSeen(Context)`（默认 false）与 `setAdaptiveGuideSeen(Context,boolean)`。`MainActivity` 新增 `adaptiveGuideDialog`、`isAdaptiveWindow()`（`isInMultiWindowMode()` 或 `smallestScreenWidthDp≥600`/`screenWidthDp≥600`）与 `maybeShowAdaptiveGuide()`。`onMultiWindowModeChanged(true)`（API 24+，minSdk 26）与 `onConfigurationChanged()` 检测到自适应窗口后延迟 700ms 调用；首次引导“完成”/“跳过”后也延迟 600ms 调用一次。`maybeShowAdaptiveGuide()` 要求 `adaptive_guide_seen=false`、已完成/跳过首次引导、`preflightPassed && pageFinished && webView != null`、非录音/重转录/下载、无自适应向导/首次准备失败/离线导入/能力检查/录音播放/重转录进度对话框显示；否则跳过，不标记已读。完成第 3 步、点“关闭”或返回取消写入 `adaptive_guide_seen=true`，之后不再自动弹出；菜单入口始终可重新打开。不联网、不新增权限、不改系统设置、不收集屏幕尺寸数据。
+- **文案与生成物**：`tools/ui_i18n_en.json` 新增 15 条（菜单标签、3 个步骤标题、11 行说明），由 655 增至 **670** 条；运行 `tools/gen_ui_text.py` 重新生成 `UiText.java`（727 行）。英文映射无 CJK、占位符保持；页面/`web_i18n`/WASM/模型/权限/冒烟脚本未改。
+- **字体检查**：`MENU_ITEMS` 由 13 增至 **14 项**（新增 `split-screen & foldable tips`/`分屏与折叠屏使用提示`），文档补充第 16 项；新增 `check_adaptive_guide()`：从菜单第 14 项打开向导（菜单按钮点击 + 选项点击计 2 次），依次验证 1/3“分屏与折叠屏（1/3）/Split screen & foldables (1/3)”、2/3“录音与焦点（2/3）/Recording & focus (2/3)”、3/3“小屏与大字体（3/3）/Small windows & large text (3/3)”的标题不省略且位于屏幕内、消息非空、`Next/Close`（下一步/关闭）与 `Done/Close`（完成/关闭）按钮完整/不重叠/≥48dp；点击“下一步”两次、“完成”返回主界面，并断言 `settings.xml` 中 `adaptive_guide_seen=true` 已持久化。结果行新增 `adaptive_guide=checked`，`ui_actions` 由 75 增至 **80**（菜单打开 2 + 三次步骤按钮 3）。其余主题/语言/许可/三按钮/双按钮/确认框/清理列表检查与 `main_buttons=4` 保持。
+
+### 验证（最终 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.28/52，既有 Android Debug 密钥库）均为 **1,084,081 字节 / `7efc0de38596d7dc3cb91ca39a8ddde6b7e387ebce94707ba3b46355022c2b00`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。首轮探针（`build/verification/TinyASR-Android-1.8.28-probe-debug.apk`，`da9a2eb1…`）在修正 CHANGELOG 中 `ui_actions` 79→80 与高度上限措辞后不再是最终物；最终 APK 为 `7efc0de3…`。日志：`debug-build-1.8.28-1.log`、`debug-build-1.8.28-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（37 条目、7 项权限、`application-debuggable`；badging versionCode 52 / versionName 1.8.28）；包内 CHANGELOG/CHANGES/PRIVACY/THIRD_PARTY_NOTICES 与仓库一致，英文文档无 CJK。日志：`apk-check-1.8.28-debug.log`、`badging-1.8.28-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 命名钩子、103 web 映射、**670** native 映射/662 wrapped distinctive literals；页面 144,096/143,791 字节与哈希 `63d4bdab…`/`942eb3f7…` 未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.28 (52)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.28.log`、`patch-1.8.28.log`、`release-tools-1.8.28.log`、`spdx-1.8.28.log`、`model-fixtures-1.8.28.log`、`lint-tests-1.8.28.log`、`lint-1.8.28.log`、`ci-skip-e2e-1.8.28.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:688` 与 `:720`，因新增 `adaptiveGuideDialog` 字段由 687/719 顺延一行），扫描 73 个 Java/Python 文件。日志：`sast-1.8.28.log`、`sast-summary-1.8.28.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 14、`live-en` 33、`live-saved` 52；`live-long-zh-commit` 长中文 24s 音频/84 字/5 段，elapsed=24.1s。日志：`e2e-1.8.28-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 14、`live-en` 53、`live-saved` 23；`live-long-zh-commit` 长中文 22s 音频/97 字/5 段，elapsed=23.1s。日志：`e2e-1.8.28-linux-piper-auto.log`。
+- **字体/触控/主题/语言/向导检查（最终 1.8.28 APK，`--isolate-offline`）**：`--serial`（`fontcheck-1.8.28.log`）与 `--avd`（`fontcheck-1.8.28-avd.log`）均 `FONT_SCALE_CHECK_OK ... main_buttons=4 menu_items=14 ... theme_cycle=checked theme_persist=checked language_cycle=checked language_persist=checked adaptive_guide=checked ... ui_actions=80`。`--serial` 菜单滚动 `all 14/14 items fully visible at >=48dp`；向导 step 1/2/3 标题与消息存在、按钮不重叠 ≥48dp；完成后 `adaptive_guide_seen=true persisted`。两模式 WebView 检查均第 2 轮成功、提供方恢复 `enabled=1`；清理回读 `font_scale=1.5`、网络 `0/0/1`；`--avd` 结束自停模拟器。主题/语言真实切换、持久化与系统设置不变的日志见 `fontcheck-1.8.28.log`。
+- **升级与冒烟（Android 15 AVD）**：字体检查后 AVD 为 1.8.28；先 `adb install -r -d` 回装 1.8.27/51（保留数据），再升级 1.8.28/52；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后均 **261 字节**且内容一致（`onboarded=true`、`theme_mode=auto`、`ui_language=auto`、`adaptive_guide_seen=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5、网络 `0/0/1`）。日志：`upgrade-1.8.27-to-1.8.28-debug.log`、`smoke-1.8.28-debug.log`。
+- **独立冷启动持久性**：AVD 完全停止后重新启动，`font_scale=1.5`、`captive_portal_detection_enabled=null`、`captive_portal_server=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`；`settings.xml` 261 字节（`onboarded=true`、`theme_mode=auto`、`ui_language=auto`、`adaptive_guide_seen=true`）；WebView 提供方 User 0 `enabled=1`；`RECORD_AUDIO granted=false`（`USER_SET`）。日志：`emulator-fontscale-persist-1.8.28.log`、`emulator-coldboot-1.8.28.log`。模拟器已停止，最终无 adb 设备。
+- **未执行/限制**：自动提示仅在进入多窗口或窗口/折叠形态变化且空闲时触发，未在真实折叠屏/自由窗口/分屏上验证自动弹出的视觉、焦点与配置变化；不自动覆盖录音/重转录/下载中或已知对话框显示时的跳过分支（代码检查存在但未逐分支触发）；菜单 3 步向导由字体检查自动验证。GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.28 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（清应用数据、临时改字体/网络/WebView 提供方/麦克风权限状态），不纳入默认 CI；WebView/mic/主题/语言/向导检查依赖专用 AVD 与可调试 APK（主题/语言需 WebView 调试与 run-as）；mic 检查后不恢复原先授权状态；主题/语言检查不触发录音/重转录/下载中阻止切换的保护分支、不改系统夜间/语言，持久化仅验证应用进程强制停止/重启而非整机重启；诊断下载/分享仅验证确认框并取消，未实际生成/分享或切换脱敏复选框；清理录音与语言/主题单选框只取消不执行；自动断言覆盖 9/9 三按钮、2 双按钮、2 诊断导出确认框、1 清理录音列表、1 语言单选框、1 许可列表、1 外观主题单选框与 1 分屏/折叠屏向导，其余特殊对话框与真机走查未逐项覆盖；1.8.13 的破坏性运行时检查本版未重跑；E-02 上游 i18n 化、托管 CI 实际运行观测、macOS 托管 E2E 与 Material 3 仍待。交付说明见 `build/verification/DEBUG-1.8.28-README.txt`。
+
+## v1.8.27 字体检查真实切换外观主题与界面语言并验证持久化（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`，不能覆盖安装正式版 1.7.0。与 1.8.26 相比，本版只扩展 `tools/android_font_scale_check.py`（1836→**2248 行**）与版本/CHANGELOG/文档；应用代码、资源、页面、WASM、模型清单与 7 项权限均未改（Java 仍为 28 个类 / 11,464 行，`MainActivity.java` 4,973 行；`UiText`/`ui_i18n_en.json` 655 条；`web_i18n_en.json` 103 条；页面 144,096/143,791 字节、SHA-256 `63d4bdab…`/`942eb3f7…`）。未生成 1.8.27 源码包/发布清单，正式发布物仍为 1.7.0。新增验证在 1.8.26 APK 上先探测通过，确认无应用缺陷，再固化为 1.8.27 工具能力。
+
+### 改动
+
+- **外观主题实际切换（`check_theme_switch()`）**：从菜单打开“外观主题”→真实选择“深色主题”→等待并校验“切换外观主题？”确认框（标题不省略、消息非空、Switch / Cancel 完整且 ≥48dp）→点击“确认切换”→等待 Activity 重建及可能重现的离线提示结算。断言 `shared_prefs/settings.xml` 中 `theme_mode=dark`，并通过调试 WebView DevTools 执行 `window.matchMedia('(prefers-color-scheme: dark)').matches` 必须为 `true`；`adb shell cmd uimode night` 查询结果与切换前完全一致（`Night mode: no`，仅覆盖本应用 Activity 配置，不改系统夜间模式）。
+- **主题持久化与恢复**：深色生效后 `am force-stop com.tinyasr.mobile` 并重新启动，验证 `theme_mode=dark` 与 WebView 深色媒体查询均保持且系统夜间模式未变；再切换“浅色主题”验证 `theme_mode=light`、媒体查询 `false`；最后切换“跟随系统”验证 `theme_mode=auto`、媒体查询回到系统基线（本机 false）。失败时 `finally` 尝试恢复跟随系统并记录清理告警。
+- **界面语言实际切换（`check_language_switch()`）**：以 `ui_language=auto` 的系统自动语言为基线（本 AVD 为 `en-US`→English，原生标签 `Menu`/`Edit / paste`/`Timeline`/`Model cache`，页面 `document.documentElement.lang=en`），从菜单真实选择“简体中文”→校验“切换界面语言？”确认框并确认→断言 `ui_language=zh`、四个原生主按钮为中文标签（菜单/编辑 / 粘贴/时间轴/模型缓存）、WebView `document.documentElement.lang` 以 `zh` 开头；`getprop persist.sys.locale` 前后保持 `en-US`（只改应用偏好，不改系统语言）。若初始系统为中文，脚本会自动反向切到 English。
+- **语言持久化与恢复**：中文生效后 `am force-stop` 并重启，中文偏好、原生标签与中文页面保持；最后选择“跟随系统”恢复 `ui_language=auto`、原英文标签与英文页面（后端仍为英文）。失败时 `finally` 尝试恢复跟随系统并记录告警。
+- **DevTools/WebView 探测适配**：`devtools_evaluate()` 的页面目标同时匹配 `appassets.androidplatform.net/web/index.html` 与 `.../web/index_en.html`；页面语言按 `document.documentElement.lang` 判断（English 仍使用 `index.html` URL，由 `WebAssetServer` 映射到 `index_en.html` 内容，因此不能按 URL 判断）。
+- **结果与文档**：结果行新增 `theme_cycle=checked theme_persist=checked language_cycle=checked language_persist=checked`，`ui_actions` 由 41 增至 **75**；菜单 13 项、`main_buttons=4`、9/9 三按钮、2 双按钮、2 诊断导出确认框、1 清理录音列表、1 语言单选框、1 许可列表与 1 外观主题单选框保持不变。工具文档补充第 13–15 项说明与可调试 APK/WebView 调试/run-as 要求。
+
+### 验证（最终 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.27/51，既有 Android Debug 密钥库）均为 **1,075,889 字节 / `f7accd17a2a20d2f177c77f3b6d2d2f537c9360e8a34ef826072df76b2b16ce7`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。初版因 CHANGELOG 新段插入旧头部后导致当前版本行不匹配被 `APK_CHECK` 拒绝；修正双语头部并同步包内副本后重建通过。日志：`debug-build-1.8.27-1.log`、`debug-build-1.8.27-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（37 条目、7 项权限、`application-debuggable`；badging versionCode 51 / versionName 1.8.27）；包内 CHANGELOG/CHANGES/PRIVACY/THIRD_PARTY_NOTICES 与仓库一致，英文文档无 CJK。日志：`apk-check-1.8.27-debug.log`、`badging-1.8.27-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 命名钩子、103 web 映射、655 native 映射；页面 144,096/143,791 字节与哈希 `63d4bdab…`/`942eb3f7…` 未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.27 (51)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.27.log`、`patch-1.8.27.log`、`release-tools-1.8.27.log`、`spdx-1.8.27.log`、`model-fixtures-1.8.27.log`、`lint-tests-1.8.27.log`、`lint-1.8.27.log`、`ci-skip-e2e-1.8.27.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:687` 与 `:719`），扫描 73 个 Java/Python 文件。日志：`sast-1.8.27.log`、`sast-summary-1.8.27.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 13、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 长中文 23s 音频/79 字/5 段，elapsed=23.1s。日志：`e2e-1.8.27-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 17、`live-en` 52、`live-saved` 23；`live-long-zh-commit` 长中文 22s 音频/98 字/6 段，elapsed=23.1s。日志：`e2e-1.8.27-linux-piper-auto.log`。
+- **大字体/主题/语言检查（最终 1.8.27 APK，`--isolate-offline`）**：`--serial`（日志 `fontcheck-1.8.27.log`）与 `--avd`（`fontcheck-1.8.27-avd.log`）均输出 `FONT_SCALE_CHECK_OK ... main_buttons=4 menu_items=13 ... language_dialog=checked theme_dialog=checked theme_cycle=checked theme_persist=checked language_cycle=checked language_persist=checked ... ui_actions=75`。`--serial` 主题：基线 `theme_mode=auto`、`system_night='Night mode: no'`、`webview_dark=False`；深色后 `theme_mode=dark` 且 WebView 深色、系统夜间不变；`am force-stop` 重启后深色保持；浅色后 `theme_mode=light` 且 WebView 非深色；跟随系统 `theme_mode=auto` 且回到基线 false。语言：基线 `ui_language=auto`、`locale='en-US'`、原生英文标签、`page=en`；切简体中文后 `ui_language=zh`、原生中文标签与 zh 页面；强制停止重启保持中文；跟随系统恢复 `ui_language=auto`、英文标签与 en 页面，系统 locale 不变。两模式 WebView 检查均第 2 轮成功、提供方恢复 `enabled=1`；清理回读 `font_scale=1.5`、网络 `0/0/1`；`--avd` 结束时模拟器自停。
+- **升级与冒烟（Android 15 AVD）**：字体检查后 AVD 为 1.8.27；先 `adb install -r -d` 回装 1.8.26/50（保留数据），再升级到 1.8.27/51；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后均 **205 字节**且内容一致（`onboarded=true`、`theme_mode=auto`、`ui_language=auto`，为工具真实切换后恢复自动所写入）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5、网络 `0/0/1`）。日志：`upgrade-1.8.26-to-1.8.27-debug.log`、`smoke-1.8.27-debug.log`。
+- **独立冷启动持久性**：AVD 完全停止后重新启动，`font_scale=1.5`、`captive_portal_detection_enabled=null`、`captive_portal_server=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`；`settings.xml` 205 字节（`onboarded=true`、`theme_mode=auto`、`ui_language=auto`）；WebView 提供方 User 0 `enabled=1`；`RECORD_AUDIO granted=false`（`USER_SET`）。日志：`emulator-fontscale-persist-1.8.27.log`、`emulator-coldboot-1.8.27.log`。模拟器已停止，最终无 adb 设备。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.27 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（清应用数据、临时改字体/网络/WebView 提供方/麦克风权限状态），不纳入默认 CI；WebView/mic/主题/语言检查依赖专用 AVD 与可调试 APK（主题/语言还需 WebView 调试与 run-as）；mic 检查后不恢复原先授权状态；不验证录音/重转录/下载进行中阻止主题或语言切换的保护分支，不修改系统夜间模式或系统语言，持久化仅验证应用进程强制停止/重启而非整机重启；诊断下载/分享仅验证确认框并取消，未实际生成/分享或切换脱敏复选框；清理录音、语言与主题单选框只取消不执行；录音库/清理录音检查要求可调试 APK；自动断言覆盖 9/9 三按钮、2 双按钮、2 诊断导出确认框、1 清理录音列表、1 语言单选框、1 许可列表与 1 外观主题单选框，其余特殊对话框与真机走查未逐项覆盖；1.8.13 的破坏性运行时检查本版未重跑；E-02 上游 i18n 化、托管 CI 实际运行观测、macOS 托管 E2E 与 Material 3 仍待。交付说明见 `build/verification/DEBUG-1.8.27-README.txt`。
+
+## v1.8.26 主界面视觉改版、外观主题、诊断日志全屏控制台与工具更新（2027-01-02，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`，不能覆盖安装正式版 1.7.0。与 1.8.25 相比，本版包含主界面信息层级与视觉改版、外观主题（跟随系统/浅色/深色）、诊断日志全屏控制台与级别着色/筛选、底部面板呈现及内部工具更新（应用代码/资源/页面相应变化）；识别算法、WASM、模型清单与 7 项权限未改。Java 现为 **28 个类 / 11,464 行**（`MainActivity.java` 4,973 行）；`UiText` 由 643 增至 **655** 条（`tools/ui_i18n_en.json` 同步 655 条），`tools/web_i18n_en.json` 由 101 增至 **103** 条。未生成 1.8.26 源码包/发布清单，正式发布物仍为 1.7.0。本版与同一共享工作区的并发界面改版任务整合完成；最终构建基于 **2027-01-02 01:03** 冻结的源码快照（`%TEMP%\tinyasr-1.8.26-debug-build`），此前 `TinyASR-Android-1.8.26-candidate-pre0020.apk`、`TinyASR-Android-1.8.26-validated-0023.apk`、`TinyASR-Android-1.8.26-validated-0044.apk` 均为过期候选，仅留档于 `build/verification/`，不是最终交付物。
+
+### 改动
+
+- **主界面信息层级与视觉改版**：`tools/prepare_web_assets.py` 的移动端 CSS 与 helper 脚本新增 `#tinyasrTopRow`（顶部全宽模型/语言胶囊与状态芯片），`#status` 移入顶部并缩短就绪文案；录音区改为 `#recStage` 卡片与径向电平环（`#recRingFill` 随输入电平更新、`#recTime` 等宽计时、空闲/录音中双状态，200% 字体下随正文放大），`#mic` 保持全宽唯一主操作；新增“更多”按钮与 `#tinyasrMoreMenu`，把“清空转写”（`#moreClear`）从主操作行收进菜单，旧 `#clear` 保留在 DOM 中但隐藏；结果标题栏新增复制图标按钮 `#transcriptCopy`，通过新原生桥 `copyTranscriptFromPage()` 复用既有 `copyTranscript()` 逻辑；时间轴当前句使用强调色时间按钮与左侧色条高亮，时间列随字号自适应；`#lid` 的 tinylid 原始明细收成语种芯片（点击可展开）；录音/结果卡片使用新圆角与无描边表面，浅/深色 CSS 变量与原生 `colors.xml`/`values-night` 同步。原生壳头部改为品牌图标 + `TinyASR` + 短副标题，底部改为三按钮浮动操作坞并移除重复的复制按钮；`tools/e2e_web_test.py` 与 `tools/test_web_patch.py` 同步适配。生成页面：`index.html` **144,096 字节 / `63d4bdab015a1cba75110bee71ed25147a0a9cd24054e05e999572cf05c39e00`**，`index_en.html` **143,791 字节 / `942eb3f7dafe521ebb26fe9383061c9c88f78eec7c6644fca6b8930b3561cc5c`**；WASM 字节未变。
+- **外观主题**：`AppSettings` 新增 `theme_mode`（`auto`/`light`/`dark`）与 `THEME_AUTO`/`THEME_LIGHT`/`THEME_DARK`、`themeMode`/`setThemeMode`；`MainActivity.attachBaseContext` 在加载资源前按显式偏好覆盖 Activity 的 `uiMode` 夜间位（不修改系统设置），使原生 `values-night`、系统对话框与 WebView `prefers-color-scheme` 同步；菜单末尾新增“外观主题（跟随系统 / 浅色 / 深色）”，确认后写偏好并 `recreate()`，录音、重新转写或下载进行中阻止切换。
+- **诊断日志增强与底部面板**：诊断日志改为全屏控制台窗口（`applyConsoleWindow()` + `bg_console.xml`，保留标准 `AlertDialog` 标题/按钮语义与回归测试节点），日志正文保留弱表面圆角面板与行距，并对 `ERROR`/`WARN`/`INFO`/`DEBUG` 级别标记着色；新增“全部/错误/警告/信息”筛选 chips（复用 `LogFilter` 的 `level:` 查询，与搜索、分页组合）；`fitLogConsoleViewport()` 在窗口显示后把日志视图高度扩展到剩余视口（小屏/超大字体由外层 `ScrollView` 滚动），分页列宽收紧以在 200% 字体下保持全部操作按钮可见。原生“编辑/时间轴/模型缓存”按钮加线性图标（`ic_edit`/`ic_timeline`/`ic_models`）；欢迎引导、首次准备失败与离线说明对话框改为底部面板（`bg_sheet.xml`，保留 AlertDialog 语义/测试节点与可滚动消息区）。
+- **工具与资源清理**：`tools/android_font_scale_check.py`（**1836 行**）保留语言单选框与开源许可列表检查，新增 `check_theme_dialog()` 外观主题单选框检查（三项、允许列表内滚动逐屏揭示、每项完整可见且 ≥48dp、Cancel 返回）；菜单滚动校验扩展为 **13 项**（首屏 5 项，全部可达且 ≥48dp），动态输出 `main_buttons=4`、`menu_items=13`，最终 `ui_actions=41`。`check_simple_list_dialog()` 支持区域语言单一选项完全可见并收集全部可选项；About→Licenses→Close→诊断面板→Close→主界面路径保留。`tools/android_smoke.py`（**1210 行**）在“反复刷新增长日志”步骤对瞬时缺失 Refresh 的 UI 树最多重新读取 8 秒后再判定失败，91 步操作内容不变。Lint 清理移除未使用颜色 `line`/`accent_soft`/`live_soft`/`success`/`success_soft` 与尺寸 `stroke_thin`，去掉根布局与主题重复背景，新增 `warning` 级别色（`live` 保留用于 ERROR），回归 0 error / 0 warning。
+
+### 验证（最终 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.26/50，既有 Android Debug 密钥库）均为 **1,075,889 字节 / `c97266c48edeff481054f4d044249beeaf67d8fb254affcf28d72afc5091418c`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.26-1.log`、`debug-build-1.8.26-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（37 条目、7 项权限、`application-debuggable`；badging versionCode 50 / versionName 1.8.26）；包内 CHANGELOG/CHANGES/PRIVACY/THIRD_PARTY_NOTICES 与仓库一致，英文文档无 CJK。日志：`apk-check-1.8.26-debug.log`、`badging-1.8.26-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 命名钩子、103 web 映射、655 native 映射/字面量；页面 144,096/143,791 字节与哈希 `63d4bdab…`/`942eb3f7…`）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.26 (50)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.26.log`、`patch-1.8.26.log`、`release-tools-1.8.26.log`、`spdx-1.8.26.log`、`model-fixtures-1.8.26.log`、`lint-tests-1.8.26.log`、`lint-1.8.26.log`、`ci-skip-e2e-1.8.26.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:687` 与 `:719`），扫描 **73** 个 Java/Python 文件。日志：`sast-1.8.26.log`、`sast-summary-1.8.26.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 14、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 长中文 22s 音频/79 字/5 段，elapsed=22.1s。日志：`e2e-1.8.26-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 17、`live-en` 53、`live-saved` 39；`live-long-zh-commit` 长中文 22s 音频/102 字/6 段，elapsed=23.1s。日志：`e2e-1.8.26-linux-piper-auto.log`。
+- **大字体/触控目标检查（最终 1.8.26 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均输出 `FONT_SCALE_CHECK_OK ... main_buttons=4 menu_items=13 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked diagnostics_dialog=checked about_dialog=checked license_chooser_dialog=checked language_dialog=checked theme_dialog=checked recordings_dialog=checked recordings_prune_dialog=checked mic_dialog=checked webview_dialog=checked page_history_confirm=checked diagnostics_clear_confirm=checked diagnostic_download_confirm=checked diagnostic_share_confirm=checked ui_actions=41`；两模式 WebView 检查第 1 轮仍遇缓存提供方（`Model/component setup failed`）、第 2 轮成功；提供方恢复 `enabled=1`。清理回读与冷启动：`font_scale=1.5`、`captive_portal_detection_enabled=null`、`captive_portal_server=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`、`settings.xml` 116 字节、提供方 `enabled=1`、`RECORD_AUDIO granted=false`（含 `USER_SET`）；模拟器已停止。日志：`fontcheck-1.8.26.log`、`fontcheck-1.8.26-avd.log`、`emulator-fontscale-persist-1.8.26.log`、`emulator-coldboot-1.8.26.log`。
+- **升级与冒烟（Android 15 AVD）**：字体检查后 AVD 为 1.8.26；先 `adb install -r -d` 回装 1.8.25/49（保留数据），再升级到 1.8.26/50；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后均 116 字节、内容一致（仅 `onboarded=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5，网络 `0/0/1`）。日志：`upgrade-1.8.25-to-1.8.26-debug.log`、`smoke-1.8.26-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.26 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放、网络状态、WebView 提供方状态与 `RECORD_AUDIO` 权限/标志），不纳入默认 CI；WebView/mic 检查依赖专用 AVD 与可调试 APK；mic 检查后不恢复原先授权状态；录音库与清理录音检查要求可调试 APK；自动断言覆盖 9/9 三按钮、2 双按钮、2 诊断导出特殊确认框、1 清理录音列表、1 语言单选框、1 许可列表与 1 外观主题单选框，其余特殊对话框与真机走查未逐项覆盖；诊断下载/分享仅验证确认框并取消，未实际生成/分享或切换脱敏复选框；清理录音、语言与主题选择只取消不执行；1.8.13 的破坏性运行时检查本版未重跑；E-02 上游 i18n 化、托管 CI 实际运行观测、macOS 托管 E2E 与 Material 3 仍待。详细构建/验证交付说明见 `build/verification/DEBUG-1.8.26-README.txt`。
+
+## v1.8.25 U-06 诊断导出/分享特殊确认框与清理录音列表自动化（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型/7 项权限与 1.8.24 相同，Java 仍为 28 个类 / 11,200 行；`UiText` 643 条与 101/643 条映射未改。本版只扩展 `tools/android_font_scale_check.py`（现 1699 行）、版本/CHANGELOG/文档。未生成 1.8.25 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **诊断包下载/分享特殊确认框**：新增 `check_diagnostic_confirm()`。在已校验的诊断日志面板点击“下载诊断”与“分享诊断”，分别等待“下载诊断包？”/“分享诊断包？”特殊确认框；该对话框为自定义视图（纵向滚动消息、脱敏 CheckBox、行内按钮行），没有标准 `buttonPanel`。断言标题完整不省略且位于屏幕内；长消息 TextView 的顶部/左右位于消息 ScrollView 内（其自身高度可大于滚动视口）；脱敏 CheckBox 文案含 `redacted export`/`脱敏导出`、完整位于屏幕内且高 ≥48dp；`CANCEL` 与行内 `DOWNLOAD`/`SHARE` 按钮完整、不重叠、各 ≥48dp；标题、消息 ScrollView、脱敏复选框与两个按钮两两不重叠。点击 `CANCEL` 返回诊断面板，不触发导出或分享。
+- **清理录音列表选择框**：新增 `check_prune_recordings_dialog()`。在含合成录音的录音库对话框点击“清理”，等待“清理录音”/“Clean up recordings”列表；断言标题完整且在屏幕内、列表与 `buttonPanel` 位于屏幕内且互不重叠/均不与标题重叠、无额外对话框按钮、四个选项（只保留最近 10/50/200 条、删除全部录音）全部位于列表内且每个列表行 ≥48dp、唯一 `buttonPanel` 内的 `CANCEL` 按钮 ≥48dp。选项按当前英文或中文完整匹配（不混用两套文案）；点击 `CANCEL` 返回主界面，不执行清理。
+- **结果与覆盖**：结果行新增 `diagnostic_download_confirm=checked diagnostic_share_confirm=checked recordings_prune_dialog=checked`，`ui_actions=34`。相对 1.8.24 的 29 次：诊断下载/分享确认各打开与取消共增加 4 次；录音库原先点击 `CLOSE` 改为点击“清理”打开列表再加点击 `CANCEL`，净增 1 次，合计 34 次。自动断言覆盖 **9/9** 个三按钮 `AlertDialog`、2 个双按钮 `AlertDialog`，并新增 2 个诊断导出特殊确认框与 1 个清理录音列表对话框；其余特殊对话框与真机走查仍未逐项覆盖。
+- **探针与排查**：先通过临时 UI dump 确认“清理录音”列表框在 200% 字体下四个选项全部可见（各约 187px 高）、`CANCEL` 约 143px 高且不与列表重叠（保存为 `prune-probe-ui.xml`）。1.8.24 APK 上的完整探针先因列表选项校验同时要求中英文两套文案而失败；改为按英文或中文完整匹配后通过：`FONT_SCALE_CHECK_OK ... diagnostic_download_confirm=checked diagnostic_share_confirm=checked recordings_prune_dialog=checked ui_actions=34`，WebView 第 1 轮成功，字体回读 1.5、网络恢复 `0/0/1`、提供方 `enabled=1`。无需修改应用代码；日志 `fontcheck-1.8.24-special-probe.log`。
+
+### 验证（最终 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.25/49，既有 Android Debug 密钥库）均为 **1,050,662 字节 / `6fee6395ca676bcba106910ebac390c17eb26364092115fbf9f849eae5ae5515`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.25-1.log`、`debug-build-1.8.25-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 49 / versionName 1.8.25）；包内 15 个资产与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.25-debug.log`、`badging-1.8.25-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native/635 字面量；页面 124,076/123,781 字节/哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.25 (49)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.25.log`、`patch-1.8.25.log`、`release-tools-1.8.25.log`、`spdx-1.8.25.log`、`model-fixtures-1.8.25.log`、`lint-tests-1.8.25.log`、`lint-1.8.25.log`、`ci-skip-e2e-1.8.25.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:668` 与 `:700`），扫描 73 个 Java/Python 文件。日志：`sast-1.8.25.log`、`sast-summary-1.8.25.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 14、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 长中文 22s 音频/82 字/5 段，elapsed=23.1s。日志：`e2e-1.8.25-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 15、`live-en` 53、`live-saved` 39；`live-long-zh-commit` 长中文 23s 音频/103 字/6 段，elapsed=24.1s。日志：`e2e-1.8.25-linux-piper-auto.log`。
+- **大字体/触控目标检查（最终 1.8.25 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均记录保存 `0/0/1`、隔离中 `1/0/0`、恢复 `0/0/1`；两者均输出 `FONT_SCALE_CHECK_OK ... recordings_dialog=checked recordings_prune_dialog=checked mic_dialog=checked webview_dialog=checked page_history_confirm=checked diagnostics_clear_confirm=checked diagnostic_download_confirm=checked diagnostic_share_confirm=checked ui_actions=34`，并保留全部既有检查标志。两模式均完整验证下载/分享确认框与清理录音列表并点击 `CANCEL`（分别返回诊断面板/主界面）。`--serial` WebView 检查第 1 轮成功；`--avd` 第 1 轮仍遇缓存提供方（`Model/component setup failed`）、第 2 轮成功；提供方均恢复 `enabled=1`。清理回读与冷启动：`font_scale=1.5`、`captive_portal_detection_enabled=null`、`captive_portal_server=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`、`settings.xml` 116 字节、提供方 `enabled=1`、`RECORD_AUDIO granted=false`（含 `USER_SET`）；模拟器已停止。日志：`fontcheck-1.8.24-special-probe.log`（1.8.24 APK 探针）、`fontcheck-1.8.25.log`、`fontcheck-1.8.25-avd.log`、`emulator-fontscale-persist-1.8.25.log`、`emulator-coldboot-1.8.25.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.25（字体检查安装并清数据）；先 `adb install -r -d` 回装 1.8.24/48（保留数据），再升级到 1.8.25/49；`firstInstallTime` 保持 `2026-12-31 09:12:15`，设备端 `settings.xml` 前后均 116 字节（直接 exec-out 捕获与 LF 归一均 116 字节，仅 `onboarded=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5）。**重跑说明**：升级后的首次冒烟在已有“反复刷新以增长日志”步骤报 `Refresh button missing while growing log`；未改应用或冒烟脚本，立即重跑同一 APK/AVD 通过，最终证据日志为通过的重跑。日志：`upgrade-1.8.24-to-1.8.25-debug.log`、`smoke-1.8.25-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.25 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放、网络状态、WebView 提供方状态与 `RECORD_AUDIO` 权限/标志），不纳入默认 CI；WebView/mic 检查依赖专用 AVD 与可调试 APK 的相应能力；mic 检查后不恢复原先授权状态；录音库与清理录音检查要求可调试 APK；自动断言覆盖 9/9 个三按钮、2 个双按钮、2 个诊断导出特殊确认框与 1 个清理录音列表，其余特殊对话框与真机走查未逐项覆盖；1.8.13 的破坏性运行时检查本版未重跑；E-02 上游 i18n 化仍待。
+
+## v1.8.24 U-06 双按钮确认框自动化：页面历史清空与诊断日志清空（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型/7 项权限与 1.8.23 相同，Java 仍为 28 个类 / 11,200 行；`UiText` 643 条与 101/643 条映射未改。本版只扩展 `tools/android_font_scale_check.py`（现 1537 行）、版本/CHANGELOG/文档。未生成 1.8.24 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **通用双按钮确认框断言**：`tools/android_font_scale_check.py` 新增 `check_two_button_confirm()`，用于两个标准双按钮 `AlertDialog`：断言标题完整、不省略且位于屏幕内，消息非空，标题、消息与按钮栏互不重叠，不存在意外第三按钮；复用既有按钮检查验证 `button1`/`button2` 为 Button、文案为 `CLEAR`/`CANCEL`（清空/取消）、完整位于按钮栏与屏幕内、互不重叠且各 ≥48dp（200% 字体）。
+- **页面历史清空确认**：`check_page_history_dialog()` 在打开并校验三按钮页面历史对话框后点击 `button3`“清空历史”，等待“清空页面历史？”/“Clear page history?”确认框，按上述规则校验并点击 `CANCEL`/“取消”。按 Android `AlertDialog` 机制，点击中性按钮时外层页面历史对话框会一并关闭，因此取消确认后直接返回主界面，不再单独点击外层取消按钮；全程未执行清空。
+- **诊断日志清空确认**：`check_diagnostics_and_about()` 在打开并校验含搜索框与 9 个操作按钮的诊断面板后点击“清空”/Clear，等待“清空诊断日志？”/“Clear diagnostic log?”确认框，按上述规则校验并点击 `CANCEL` 返回诊断面板（再断言 About 按钮可见），随后继续原有 About 三按钮对话框检查；全程未执行清空。
+- **结果与覆盖**：结果行新增 `page_history_confirm=checked diagnostics_clear_confirm=checked`，`ui_actions=29`（原 26：页面历史原来的外层取消 1 次替换为打开确认框 + 确认框取消共 2 次，净增 1；诊断面板新增打开确认框与取消共 2 次）。自动断言覆盖 **9/9** 个三按钮 `AlertDialog` 并新增 2 个双按钮 `AlertDialog`；其余双按钮、诊断导出/分享确认等特殊对话框与真机走查仍未逐项覆盖。
+- **探针**：1.8.23 APK 上的 200% 探针经调整后通过：`FONT_SCALE_CHECK_OK ... page_history_confirm=checked diagnostics_clear_confirm=checked ui_actions=29`，字体回读 1.5、网络恢复 `0/0/1`、WebView 提供方 `enabled=1`；WebView 检查第 1 轮禁用后包状态为 `0`、第 2 轮成功。探针确认两个确认框在 200% 字体下当前布局正常，无需修改应用 Java 代码；日志 `fontcheck-1.8.23-two-button-probe.log`。
+
+### 验证（最终 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.24/48，既有 Android Debug 密钥库）均为 **1,050,662 字节 / `8c248feac8125a9b5a74af9be5e60de2be63bc5d28978147d22fd6fa73399b23`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.24-1.log`、`debug-build-1.8.24-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 48 / versionName 1.8.24）；包内 CHANGELOG/PRIVACY/CHANGES 与页面均与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.24-debug.log`、`badging-1.8.24-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native/635 字面量；页面 124,076/123,781 字节/哈希未变；精确次数契约与重复源负向检查通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.24 (48)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.24.log`、`patch-1.8.24.log`、`release-tools-1.8.24.log`、`spdx-1.8.24.log`、`model-fixtures-1.8.24.log`、`lint-tests-1.8.24.log`、`lint-1.8.24.log`、`ci-skip-e2e-1.8.24.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:668` 与 `:700`），扫描 73 个 Java/Python 文件。日志：`sast-1.8.24.log`、`sast-summary-1.8.24.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 14、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 长中文 22s 音频/79 字/5 段，elapsed=23.1s。日志：`e2e-1.8.24-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 15、`live-en` 53、`live-saved` 33；`live-long-zh-commit` 长中文 22s 音频/99 字/6 段，elapsed=23.1s。日志：`e2e-1.8.24-linux-piper-auto.log`。
+- **大字体/触控目标检查（最终 1.8.24 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均记录保存 `0/0/1`、隔离中 `1/0/0`、恢复 `0/0/1`；两者均输出 `FONT_SCALE_CHECK_OK ... page_history_confirm=checked diagnostics_clear_confirm=checked ui_actions=29`（9/9 个三按钮 + 2 个双按钮确认框），并保留原 `startup_dialog`/`onboarding`/`page_history`/`edit_dialog`/`context_dialog`/`diagnostics_dialog`/`about_dialog`/`recordings_dialog`/`mic_dialog`/`webview_dialog=checked`。两模式均完整验证“清空页面历史？”与“清空诊断日志？”的消息/按钮栏布局并点击 `CANCEL`（页面历史返回主界面，诊断返回面板并继续 About）。`--serial` WebView 检查第 1 轮成功；`--avd` 第 1 轮仍遇缓存提供方（`Model/component setup failed`）、第 2 轮成功；提供方均恢复 `enabled=1`。清理回读与冷启动：`font_scale=1.5`、`captive_portal_*=null`（`captive_portal_detection_enabled=null`、`captive_portal_server=null`）、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`、`settings.xml` 116 字节、提供方 `enabled=1`、`RECORD_AUDIO granted=false`（flags 含 `USER_SET`）；模拟器已停止。日志：`fontcheck-1.8.23-two-button-probe.log`（1.8.23 APK 探针）、`fontcheck-1.8.24.log`、`fontcheck-1.8.24-avd.log`、`emulator-fontscale-persist-1.8.24.log`、`emulator-coldboot-1.8.24.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.24（字体检查安装并清数据）；先 `adb install -r -d` 回装 1.8.23/47（保留数据），再升级到 1.8.24/48；`firstInstallTime` 保持 `2026-12-31 09:12:15`，设备端 `settings.xml` 前后均 116 字节（直接 exec-out 捕获与 LF 归一均 116 字节，仅 `onboarded=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.23-to-1.8.24-debug.log`、`smoke-1.8.24-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.24 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放、网络状态、WebView 提供方状态与 `RECORD_AUDIO` 权限/标志），不纳入默认 CI；WebView 检查依赖专用 AVD 且 shell 可禁用/恢复提供方；mic 检查依赖可调试 APK 的 WebView 调试与系统权限弹窗，且检查后不恢复原先的麦克风授权状态（保持 denied，下次运行先重置）；录音库检查要求可调试 APK；自动断言覆盖 9/9 个三按钮与 2 个双按钮 `AlertDialog`，其余双按钮、诊断导出/分享确认等特殊对话框未逐项覆盖；1.8.13 的破坏性运行时检查未在本版重跑；E-02 上游 i18n 化仍待。
+
+## v1.8.23 U-06 补齐麦克风权限引导三按钮自动化（9/9）与启动时序修正（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型/7 项权限与 1.8.22 相同，Java 仍为 28 个类 / 11,200 行；`UiText` 643 条与 101/643 条映射未改。本版只扩展 `tools/android_font_scale_check.py`（现 1463 行）、版本/CHANGELOG/文档。未生成 1.8.23 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **麦克风权限引导检查（第 12 项）**：启动前在 `pm clear` 之外显式执行 `pm revoke --user 0 com.tinyasr.mobile android.permission.RECORD_AUDIO`，并清除 `user-set` / `user-fixed` / `review-required` / `revoked-compat` / `revoke-when-requested` 标志，使每次运行都从未授权、无历史选择的状态开始；检查先断言 `RECORD_AUDIO: granted=false`。通过调试 WebView 的 DevTools 端点（`adb forward tcp:<临时端口> localabstract:webview_devtools_remote_<pid>`，从 `/json` 选择 `appassets.androidplatform.net/web/index.html`）与仅用 Python 标准库实现的最小 WebSocket 客户端，在主页执行 `Runtime.evaluate` 调用 `navigator.mediaDevices.getUserMedia({audio:true})`；无需下载模型或等待页面“准备就绪”。等待系统录音权限弹窗（`com.android.permissioncontroller` 的 `permission_message` 与 `permission_deny_button`，提示含 `record audio`），点击 `DON’T ALLOW` 拒绝一次。
+- **三按钮断言**：首次拒绝后 `shouldShowRequestPermissionRationale=true`，应用显示 `Microphone permission required` / “需要麦克风权限”对话框；断言标题完整、不省略、位于屏幕内，说明非空且含 microphone/麦克风，消息与 `buttonPanel` 不重叠，`GRANT` / `CANCEL` / `SETTINGS` 三按钮完整、互不重叠、各 ≥48dp（200% 字体实测各高 143px）；点击 `CANCEL` 返回主界面。结果行新增 `mic_dialog=checked`，`ui_actions=26`；自动断言覆盖 **9/9** 个三按钮 `AlertDialog`，双按钮/其他特殊对话框仍未逐项覆盖。检查后 `RECORD_AUDIO` 保持 `granted=false`（一次拒绝，`USER_SET`），下次运行启动前会再次撤销并清除标志；mic 检查要求可调试 APK 的 WebView 调试与系统权限弹窗，不新增第三方依赖或互联网访问。
+- **启动时序修正**：1.8.23 最终 `--avd` 冷启动首次尝试时，页面完成加载后先显示了首启引导（`NEXT; SKIP; Welcome...`），而旧 `wait_launch_state()` 只识别失败对话框或主界面，因而超时；失败对话框与首启引导由不同异步路径（`onPageFinished` vs 页面 JS 桥）产生，可以先后或叠放。已将其改为启动状态机：`wait_launch_state()` 识别引导态（1/2/3），`check_onboarding()` 只等待引导消失，`run_check()` 循环验证并按任意顺序关闭/跳过失败对话框与引导，直到两者均处理并进入主界面。最终 `--avd` 日志实际记录了“引导 3/3 → 失败对话框 → 离线说明”的顺序并通过；`--serial` 日志为“失败对话框 → 离线说明 → 引导 3/3”。未修改应用代码。
+- **探针与重建**：1.8.22 APK 上的 mic 探针已通过（`fontcheck-1.8.22-mic-probe.log`：200% 字体下系统权限弹窗、拒绝、三按钮引导、CANCEL 返回主界面，`mic_dialog=checked`、`ui_actions=26`，字体/网络/提供方恢复）。首次 1.8.23 构建后因启动状态机使工具增至 1463 行并在包内 CHANGELOG 增加启动时序说明，重新执行两次构建；最终交付 APK 为下述 `9954c711…`。旧构建哈希不保留为交付物。
+
+### 验证（最终重建 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.23/47，既有 Android Debug 密钥库）均为 **1,046,566 字节 / `9954c71116b0b5c7507f1d773eb316ecec574b1ae3ca36d1f29de6cfb40e8ec9`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.23-1.log`、`debug-build-1.8.23-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 47 / versionName 1.8.23）；包内 CHANGELOG/PRIVACY/CHANGES 与页面均与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.23-debug.log`、`badging-1.8.23-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native/635 字面量；页面 124,076/123,781 字节/哈希未变；精确次数契约与重复源负向检查通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.23 (47)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.23.log`、`patch-1.8.23.log`、`release-tools-1.8.23.log`、`spdx-1.8.23.log`、`model-fixtures-1.8.23.log`、`lint-tests-1.8.23.log`、`lint-1.8.23.log`、`ci-skip-e2e-1.8.23.log`。
+- **SAST（WSL，最终源码重跑）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，位于 `MainActivity.java:668` 与 `:700`），扫描 73 个 Java/Python 文件。日志：`sast-1.8.23.log`、`sast-summary-1.8.23.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 14、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 长中文 21s 音频/79 字/5 段，elapsed=22.1s。日志：`e2e-1.8.23-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 15、`live-en` 53、`live-saved` 33；`live-long-zh-commit` 长中文 23s 音频/105 字/6 段，elapsed=24.1s。日志：`e2e-1.8.23-linux-piper-auto.log`。
+- **大字体/触控目标检查（最终 1.8.23 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均记录保存 `0/0/1`、隔离中 `1/0/0`、恢复 `0/0/1`；两者均输出 `FONT_SCALE_CHECK_OK ... startup_dialog=checked onboarding=checked ... recordings_dialog=checked mic_dialog=checked webview_dialog=checked ui_actions=26`（9/9 个三按钮）。`--serial` 顺序为失败对话框→离线说明→引导 3/3；`--avd` 最终冷启动顺序为引导 3/3→失败对话框→离线说明（验证启动状态机）。两者 WebView 检查均在第 1 轮仍见缓存提供方（`Model/component setup failed`）、第 2 轮成功；mic 检查通过 CDP 触发系统权限弹窗、拒绝一次并显示三按钮引导。清理回读与冷启动：`font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`、`settings.xml` 116 字节、提供方 `enabled=1`、`RECORD_AUDIO granted=false`（冷启动为 `USER_SET`）；模拟器已停止。日志：`fontcheck-1.8.22-mic-probe.log`（1.8.22 APK 探针）、`fontcheck-1.8.23.log`、`fontcheck-1.8.23-avd.log`、`fontcheck-cleanup-1.8.23.log`、`emulator-fontscale-persist-1.8.23.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.23（字体检查安装并清数据）；先 `adb install -r -d` 回装 1.8.22/46（保留数据），再升级到 1.8.23/47；`firstInstallTime` 保持 `2026-12-31 09:12:15`，设备端 `settings.xml` 前后均 116 字节（直接 exec-out 捕获与 LF 归一均 116 字节，仅 `onboarded=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.22-to-1.8.23-debug.log`、`smoke-1.8.23-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥/未生成 1.8.23 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放、网络状态、WebView 提供方状态与 `RECORD_AUDIO` 权限/标志），不纳入默认 CI；WebView 检查依赖专用 AVD 且 shell 可禁用/恢复提供方；mic 检查依赖可调试 APK 的 WebView 调试与系统权限弹窗，且检查后不恢复原先的麦克风授权状态（保持 denied，下次运行先重置）；录音库检查要求可调试 APK；自动断言覆盖 9/9 个三按钮对话框，双按钮/其他特殊对话框未逐项覆盖；1.8.13 的破坏性运行时检查未在本版重跑；E-02 上游 i18n 化仍待。
+
+## v1.8.22 修复 WebView 提供方缺失启动崩溃并覆盖 WebView 兼容性三按钮对话框（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；资源/页面/WASM/模型清单/7 项权限与 1.8.21 相同。本版修改 `MainActivity` 的 WebView 启动失败降级路径，并扩展 AVD 大字体检查与版本/CHANGELOG/文档。Java **28 个类 / 11,200 行**（+28）；`UiText` 643 条与 101/643 条映射不变。未生成 1.8.22 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **真实故障与复现**：在 Android 15 ATD AVD 上临时禁用系统 WebView 提供方 `com.android.webview` 后启动应用，原实现于 `MainActivity.onCreate()` 的 `setContentView(R.layout.activity_main)` 触发布局解析 WebView 时抛出 `WebViewFactory$MissingWebViewPackageException`（包装为 `InflateException`）并 FATAL，应用在 `startCapabilityPreflight()` 前崩溃，用户看不到设计好的兼容性对话框。负向实测日志：`emulator-webview-probe-1.8.21.log`。
+- **MainActivity 修复**：`onCreate()` 用 `RuntimeException` catch 包裹 `setContentView()`，仅当 `isWebViewInflationFailure()` 识别到 `MissingWebViewPackageException` 或 WebView 布局加载错误时，记录诊断日志并调用 `showCapabilityDialog(WebViewCapabilityPolicy.evaluate(NATIVE_PROVIDER_MISSING, null))` 后返回，展示原生“WebView 兼容性检查未通过”三按钮对话框（重试 / 打开 WebView 设置 / 退出应用）。`showCapabilityDialog()` 对 `loadingBar` 做空保护；`webView == null` 时“重试”改为 `recreate()`，以便安装/启用 WebView 后重建界面。非 WebView 布局异常仍原样抛出。
+- **字体检查新增第 11 项**（`tools/android_font_scale_check.py`，现 1211 行）：记录当前提供方（`tinyasr_test` 唯一提供方 `com.android.webview` 124.0.6367.219），每轮先显式 `pm enable --user 0`，等待包状态 `enabled=1`，再 `pm disable-user --user 0` 并轮询 `dumpsys package` 直到 `enabled=3`，等待 3 秒后强制停止并启动应用。冷启动 AVD 的首次禁用会留在 `enabled=0` 或停在 `enabled=3` 但 WebViewUpdateService 仍使用缓存的提供方，应用仍显示离线准备失败对话框；检查最多重试 3 轮（重新启用→禁用→等待→启动），直到出现兼容性对话框。随后断言标题完整不省略且位于屏幕内、消息非空且含 WebView 文案、消息与 `buttonPanel` 不重叠、RETRY / EXIT APP / OPEN WEBVIEW SETTINGS 三按钮完整/无重叠/各 ≥48dp；点击 EXIT APP，确认对话框消失，再用 `pm enable --user 0` 恢复并轮询 `enabled=1`、强制停止应用，`finally` 兜底恢复。结果行新增 `webview_dialog=checked`，`ui_actions=24`；自动断言覆盖 **8/9** 个三按钮对话框，剩余 1 个为麦克风权限引导；双按钮/其他特殊对话框仍未逐项覆盖。脚本仍不纳入默认 CI；录音库检查要求可调试测试 APK 与 `run-as`，WebView 检查要求专用 AVD 且 shell 可临时禁用/恢复当前提供方。
+- **过程发现与探针**：1.8.21 APK 上禁用提供方复现了原启动崩溃（`emulator-webview-probe-1.8.21.log`）。修复后的预探针 APK（临时目录构建，日志 `fontcheck-1.8.22-probe.log`）通过兼容性对话框断言；冷启动 AVD 上随后暴露“首次禁用后包状态 `enabled=0`”与“停在 `enabled=3` 但系统仍使用缓存提供方、应用仍显示离线准备失败”的时序问题，最终以“最多 3 轮 enable→disable 循环”在最终重建 APK 的 `--serial` 与 `--avd` 上稳定通过，两处均记录第 1 轮仍见 `Model/component setup failed`、第 2 轮成功。此前失败尝试的 `fontcheck-1.8.22-avd.log` 内容已被成功运行覆盖；相关排查启动日志为 `emulator-webview-timing-1.8.22.log`、`emulator-webview-trigger-1.8.22.log`，预探针日志为 `fontcheck-1.8.22-probe.log`。
+
+### 验证（最终重建 APK）
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.22/46，既有 Android Debug 密钥库）均为 **1,046,566 字节 / `a8fe5201c7a698d43a5306577cf8f037ad15c820fb192e497e9205a8b7e70953`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.22-1.log`、`debug-build-1.8.22-2.log`。初次构建后更新了包内 CHANGELOG（工具行数/禁用循环说明），导致包内文档与仓库暂不一致；已重新执行两次构建并重新校验，最终包内 CHANGELOG/PRIVACY/CHANGES 与仓库一致。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 46 / versionName 1.8.22）；包内文档与页面均与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.22-debug.log`、`badging-1.8.22-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native/635 字面量；页面 124,076/123,781 字节/哈希未变；精确次数契约与重复源负向检查通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.22 (46)`（跳过 build/APK/release/E2E，Lint 0/0）。日志：`jvm-1.8.22.log`、`patch-1.8.22.log`、`release-tools-1.8.22.log`、`spdx-1.8.22.log`、`model-fixtures-1.8.22.log`、`lint-tests-1.8.22.log`、`lint-1.8.22.log`、`ci-skip-e2e-1.8.22.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 WebView JavaScript 启用与 JS 桥接告警，现位于 `MainActivity.java:668` 与 `:700`），扫描 73 个 Java/Python 文件。日志：`sast-1.8.22.log`、`sast-summary-1.8.22.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 8、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.22-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 15、`live-en` 53、`live-saved` 33；`live-long-zh-commit` 24.1s/104 字/6 段。日志：`e2e-1.8.22-linux-piper-auto.log`。
+- **大字体检查（最终 1.8.22 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均记录保存 `0/0/1`、隔离中 `1/0/0`、恢复 `0/0/1`；WebView 检查第 1 轮仍显示 `Model/component setup failed`、第 2 轮出现兼容性对话框并通过全部断言；两者均输出 `FONT_SCALE_CHECK_OK ... recordings_dialog=checked webview_dialog=checked ui_actions=24`（自动断言覆盖 8/9 个三按钮对话框）；清理回读与冷启动 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`、`settings.xml` 116 字节、提供方 `enabled=1`，模拟器已停止。日志：`fontcheck-1.8.22-probe.log`（预探针）、`fontcheck-1.8.22.log`、`fontcheck-1.8.22-avd.log`、`fontcheck-cleanup-1.8.22.log`、`emulator-fontscale-persist-1.8.22.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.22（字体检查安装并清数据）；先 `adb install -r -d` 回装 1.8.21/45（保留数据），再升级到 1.8.22/46；`firstInstallTime` 保持 `2026-12-31 09:12:15`，设备端 `settings.xml` 前后均 116 字节（本次升级日志直接用 `adb exec-out` 捕获，raw 与 LF 归一均为 116 字节；仅 `onboarded=true`）；`SMOKE_OK ... ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.21-to-1.8.22-debug.log`、`smoke-1.8.22-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥/未生成 1.8.22 源码包或发布清单；实体真机 64 项、真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放、网络状态与 WebView 提供方状态），不纳入默认 CI；WebView 检查依赖专用 AVD（`tinyasr_test` 唯一提供方）且 shell 可禁用/恢复提供方；录音库检查要求可调试 APK；自动断言覆盖 8/9 个三按钮对话框，剩余 1 个（麦克风权限引导）及双按钮/其他特殊对话框未逐项覆盖；1.8.13 的破坏性运行时检查未在本版重跑；E-02 上游 i18n 化仍待。
+
+## v1.8.21 字体检查新增 --isolate-offline 自动离线隔离与网络恢复（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型清单/7 项权限与 1.8.20 相同，只扩展 AVD 大字体检查脚本的网络隔离/恢复、参数校验、版本号、CHANGELOG 与文档。Java 28 个类 / 11,172 行。未生成 1.8.21 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/android_font_scale_check.py`（1040 行）新增 `--isolate-offline`：检查前读取并保存 `airplane_mode_on`、`wifi_on`、`mobile_data`，执行 `cmd connectivity airplane-mode enable`、`svc wifi disable`、`svc data disable`，等待 3 秒后校验飞行模式已开启并输出 `offline isolation: saved ...` / `offline isolation active: ...` 日志。
+- `finally` 在恢复 `font_scale` 后按保存值恢复网络：原始飞行模式关闭时关闭飞行模式，按原值启停 Wi‑Fi/移动数据，等待并回读校验一致，输出 `network state restored: ...`；恢复失败以 `FONT_SCALE_CLEANUP_WARNING: restore network` 报告。`--isolate-offline` 与 `--allow-online` 互斥（argparse 报错）；默认行为不变。
+- 1.8.20 APK 上 `--avd --isolate-offline` 探针通过：保存 `0/0/1`，隔离中 `1/0/0`，恢复 `0/0/1`，`FONT_SCALE_CHECK_OK ... recordings_dialog=checked ui_actions=23`，清理回读 1.5。应用代码/资源/页面/WASM/模型/权限与 101/643 条映射未变；自动断言仍覆盖 7/9 个三按钮对话框，其余 2 个（麦克风权限引导、WebView 兼容性）未逐项断言。录音库检查仍要求可调试测试 APK 与 `run-as`；脚本仍不纳入默认 CI。
+
+### 验证
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.21/45，既有 Android Debug 密钥库）均为 **1,042,470 字节 / `f1bd5d7549c525b702f48a3f2ed45cf11e1a66e6a75286cb4e329850ade0c311`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.21-1.log`、`debug-build-1.8.21-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 45 / versionName 1.8.21）；包内 CHANGELOG/PRIVACY/CHANGES 与根一致，页面与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.21-debug.log`、`badging-1.8.21-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native/635 字面量；页面字节/哈希未变；精确次数契约与重复源负向检查通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.21 (45) apk_check=skipped e2e=skipped repro=skipped release=skipped`。日志：`jvm-1.8.21.log`、`patch-1.8.21.log`、`release-tools-1.8.21.log`、`spdx-1.8.21.log`、`model-fixtures-1.8.21.log`、`lint-tests-1.8.21.log`、`lint-1.8.21.log`、`ci-skip-e2e-1.8.21.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` 与 `:689`）；扫描 73 个 Java/Python 文件。日志：`sast-1.8.21.log`、`sast-summary-1.8.21.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh` 8、`live-en` 52、`live-saved` 52；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.21-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh` 15、`live-en` 52、`live-saved` 33；`live-long-zh-commit` 23.1s/102 字/6 段。日志：`e2e-1.8.21-linux-piper-auto.log`。
+- **大字体检查（最终 1.8.21 APK，`--isolate-offline`）**：`--serial` 与 `--avd` 均记录保存 `airplane_mode_on=0 wifi_on=0 mobile_data=1`、隔离中 `1/0/0`、恢复 `0/0/1`；两种模式均输出 `FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked diagnostics_dialog=checked about_dialog=checked recordings_dialog=checked ui_actions=23`；清理回读 1.5，`--avd` 模式自行启动并停止模拟器。日志：`fontcheck-1.8.21.log`、`fontcheck-1.8.21-avd.log`。
+- **探针（1.8.20 APK，`--avd --isolate-offline`）**：同样 `FONT_SCALE_CHECK_OK ... recordings_dialog=checked ui_actions=23`，隔离与恢复日志为 `0/0/1→1/0/0→0/0/1`。日志：`fontcheck-1.8.20-isolate-probe.log`。
+- **冷启动与网络恢复**：冷启动复查 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`、`airplane_mode_on=0`、`mobile_data=1`；`settings.xml` 为 116 字节（仅 `onboarded=true`）；脚本已恢复网络状态，未再做手工修改；模拟器已停止。日志：`fontcheck-cleanup-1.8.21.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.21；先 `adb install -r -d` 回装 1.8.20/44（保留数据），再升级到 1.8.21/45；`firstInstallTime` 保持 `2026-12-31 09:12:15`，设备端 `settings.xml` 前后均 116 字节（adb 主机捕获 CRLF 为 120 字节，LF 归一 116），仅 `onboarded=true`；`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.20-to-1.8.21-debug.log`、`smoke-1.8.21-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.21 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（会临时改字体缩放与网络状态），不纳入默认 CI；自动断言覆盖 7/9 个三按钮对话框，剩余 2 个（麦克风权限引导、WebView 兼容性）及双按钮/其他特殊对话框未逐项覆盖；1.8.13 的破坏性运行时检查未在 1.8.21 重跑；E-02 上游 i18n 化仍待后续。
+
+
+## v1.8.20 U-06 大字体检查扩展到含已保存录音的录音库三按钮对话框（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型清单/7 项权限与 1.8.19 相同，只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 28 个类 / 11,172 行。未生成 1.8.20 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/android_font_scale_check.py`（970 行）新增非空录音库断言：在可调试测试包上通过 `run-as` 向应用私有 `files/recordings/` 写入零字节合成录音 `rec-20270101-170000-en-1s.wav`（不修改应用实现；列表按文件名解析显示名/时长），从菜单进入“录音文件”，要求标题为 `Recordings (1)` / `录音文件（1）` 且完整不省略、`select_dialog_listview` 位于屏幕内且不与 `buttonPanel` 重叠、列表行包含该合成录音名，CLEAN UP / CLOSE / SAVE 三按钮完整、不重叠、各 ≥48dp，CLOSE 返回主界面。`finally` 中删除合成录音文件。
+- 实测 200% 字体（1080x1920/420dpi）下：标题 `Recordings (1)`、ListView 274px（行文本 `rec-20270101-170000-en-1s\n0:01 · 0 B`）、CLEAN UP / CLOSE / SAVE 各高 143px；ListView 与 buttonPanel 不重叠。
+- 结果行新增 `recordings_dialog=checked`，`ui_actions=23`。自动断言覆盖 9 个三按钮对话框中的 **7 个**（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文、关于、含已保存录音的录音库）；剩余 2 个（麦克风权限引导、WebView 兼容性）未逐项自动断言，均已统一调用按钮栏修复辅助。双按钮/其他特殊对话框仍未专门覆盖。
+- 1.8.19 APK 上扩展探针已先通过（`FONT_SCALE_CHECK_OK ... recordings_dialog=checked ui_actions=23`，清理回读 1.5）；本版只改工具/版本/文档，应用代码/资源/页面/WASM/模型/权限与 643 条 `UiText` 词条、101/643 条映射未变。新增 `run-as` 步骤要求可调试测试 APK；脚本仍仅支持模拟器/`--avd` 的破坏性检查，不纳入默认 CI。
+
+### 验证
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.20/44，既有 Android Debug 密钥库）均为 **1,042,470 字节 / `fc5b7c7111debea7bfc1ce522ff541fe58412bd57a2bf172500a3e2e871ed6a2`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.20-1.log`、`debug-build-1.8.20-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`；badging versionCode 44 / versionName 1.8.20）；包内 CHANGELOG/PRIVACY/CHANGES 与根一致，页面与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.20-debug.log`、`badging-1.8.20-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native / 635 字面量；页面字节/哈希未变；精确次数契约与重复源负向检查通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.20 (44) apk_check=skipped e2e=skipped repro=skipped release=skipped`。日志：`jvm-1.8.20.log`、`patch-1.8.20.log`、`release-tools-1.8.20.log`、`spdx-1.8.20.log`、`model-fixtures-1.8.20.log`、`lint-tests-1.8.20.log`、`lint-1.8.20.log`、`ci-skip-e2e-1.8.20.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` 与 `:689`）；扫描 73 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.20.log`、`sast-summary-1.8.20.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 8 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 23.1s/79 字/5 段。日志：`e2e-1.8.20-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 53 字、`live-saved-en-preload` 23 字；`live-long-zh-commit` 24.1s/104 字/6 段。日志：`e2e-1.8.20-linux-piper-auto.log`。
+- **大字体检查（最终 1.8.20 APK，`--serial` 与 `--avd`）**：AVD 保持飞行模式开启、Wi‑Fi/移动数据关闭（离线）。两种模式均输出 `FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked diagnostics_dialog=checked about_dialog=checked recordings_dialog=checked ui_actions=23`；清理回读 `font_scale='1.5'`，`--avd` 后自行停止模拟器。日志：`fontcheck-1.8.20.log`、`fontcheck-1.8.20-avd.log`。
+- **探针（1.8.19 APK，`--serial`）**：扩展脚本同样 `FONT_SCALE_CHECK_OK ... recordings_dialog=checked ui_actions=23`，清理回读 1.5。日志：`fontcheck-1.8.19-recordings-probe.log`。
+- **冷启动与网络恢复**：冷启动复查 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`、`airplane_mode_on=1`、`mobile_data=0`；`--avd` 后 `settings.xml` 为 116 字节（`exec-out` 与 `wc -c` 一致，仅 `onboarded=true`）；随后恢复 `airplane_mode_on=0`、`wifi_on=0`、`mobile_data=1`，模拟器已停止。日志：`fontcheck-cleanup-1.8.20.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.20；先 `adb install -r -d` 回装 1.8.19/43（保留数据），再升级到 1.8.20/44；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后一致（设备端 `wc -c` 前后均 116 字节，仅 `onboarded=true`；adb 主机捕获 CRLF 为 120 字节，LF 归一 116 字节）；`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.19-to-1.8.20-debug.log`、`smoke-1.8.20-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.20 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（本次需离线隔离与可调试 APK），不纳入默认 CI；自动断言覆盖 7/9 个三按钮对话框，剩余 2 个（麦克风权限引导、WebView 兼容性）已统一修复但未逐项断言，双按钮/其他特殊对话框未专门覆盖；1.8.13 的破坏性运行时检查未在 1.8.20 重跑；E-02 上游 i18n 化仍待后续。
+
+
+## v1.8.19 E-02 英文页面替换精确计数契约（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/生成页面/WASM/模型清单/7 项权限与 1.8.18 相同，只收紧 Web 补丁生成器的英文映射契约、增加契约/负向测试并更新版本/CHANGELOG/文档。Java 28 个类 / 11,172 行。未生成 1.8.19 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/prepare_web_assets.py`（1702 行）的 `make_english_page()` 现在按 101 条 [中文, 英文] 映射的顺序校验精确出现次数：93 条单次替换必须恰好 1 次；8 条多次替换通过 `WEB_I18N_OCCURRENCE_COUNTS` 显式登记（值依次为 2、4、3、2、2、2、2、2），其余未登记项默认 1 次。新增 `load_web_i18n_occurrence_counts()` 校验登记表：源必须在 101 条映射中，次数必须为 ≥2 的整数；任何缺失或重复来源都会以 “expected N occurrence(s), found M” 失败，不再静默 replace-all。
+- `tools/test_web_patch.py`（428 行）新增两项检查：`web i18n exact occurrence counts valid (8 multi-match; others exactly once)` 与负向测试 `web i18n count guard rejects a duplicated source`（把 `TinyASR 离线语音转写` 重复追加到生成中文页后必须出现 `expected 2 occurrence(s), found 3`）。
+- 71 个命名钩子、101 条 web 映射、643 条原生映射/635 字面量未改；页面输出字节/哈希未变：`index.html` 124,076 字节 / `5a692266…`，`index_en.html` 123,781 字节 / `8eac343e…`。应用 Java/资源/生成页面/WASM/模型权限未变；上游 i18n 化（改造上游页面以消除逐字符串替换）仍为后续独立步骤。
+
+### 验证
+
+- **构建与英文 CHANGELOG 合规**：初版英文 CHANGELOG 因内嵌中文字符串被 `APK_CHECK` 拒绝（`packaged CHANGELOG_en.md contains no CJK characters`）；改为纯英文描述并同步包内副本后，临时副本两次构建一致：**1,042,470 字节 / `f0654145e4f302c9d62e7c8c2b52a87cc49b7a141523c7e28dac5375eee20736`**（1.8.19/43，既有 Android Debug 密钥库，不签发新证书）。日志：`debug-build-1.8.19-1.log`、`debug-build-1.8.19-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（28 条目、7 项权限、`application-debuggable`，证书 `35b3914b…`）；badging 为 versionCode 43 / versionName 1.8.19；包内 CHANGELOG/PRIVACY/CHANGES 与根一致，页面与仓库一致，英文 CHANGELOG 无 CJK。日志：`apk-check-1.8.19-debug.log`、`badging-1.8.19-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 hooks、101 web、643 native / 635 字面量；页面字节/哈希未变；新增精确次数契约与重复源负向检查均 PASS）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`；`CI_OK version=1.8.19 (43) apk_check=skipped e2e=skipped repro=skipped release=skipped`。日志：`jvm-1.8.19.log`、`patch-1.8.19.log`、`release-tools-1.8.19.log`、`spdx-1.8.19.log`、`model-fixtures-1.8.19.log`、`lint-tests-1.8.19.log`、`lint-1.8.19.log`、`ci-skip-e2e-1.8.19.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 73 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.19.log`、`sast-summary-1.8.19.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 33 字；`live-long-zh-commit` 27.2s/92 字/5 段。日志：`e2e-1.8.19-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 34 字；`live-long-zh-commit` 24.2s/99 字/5 段。日志：`e2e-1.8.19-linux-piper-auto.log`。
+- **大字体检查（最终 1.8.19 APK，`--serial`）**：测试期间显式启用飞行模式并关闭 Wi‑Fi/移动数据（AVD 未可靠离线时曾出现引导而非期望的离线首启失败，未计为结果）；强制离线后 `FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked diagnostics_dialog=checked about_dialog=checked ui_actions=20`；清理回读 `font_scale='1.5'`。日志：`fontcheck-1.8.19.log`。
+- **大字体检查（最终 1.8.19 APK，`--avd`）**：AVD 以持久化的飞行模式冷启动（离线），脚本自行启动并停止 headless 模拟器，同样 `FONT_SCALE_CHECK_OK ... diagnostics_dialog=checked about_dialog=checked ui_actions=20` 与清理回读 1.5。日志：`fontcheck-1.8.19-avd.log`。
+- **冷启动与网络恢复**：冷启动复查 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`、`airplane_mode_on=1`、`mobile_data=0`；`--avd` 后设备内 `settings.xml` 仅 `onboarded=true`（`exec-out` 与 `wc -c` 均为 116 字节）；随后恢复 `airplane_mode_on=0`、`wifi_on=0`、`mobile_data=1`，模拟器已停止。日志：`fontcheck-cleanup-1.8.19.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 已有 1.8.19；先以 `adb install -r -d` 回装 1.8.18/42（保留数据），再升级到 1.8.19/43；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后一致（仅 `onboarded=true`；主机捕获 CRLF 为 120 字节，按 LF 归一为 116 字节）；`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.18-to-1.8.19-debug.log`、`smoke-1.8.19-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.19 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（本次需显式离线隔离），不纳入默认 CI；自动断言覆盖 6/9 个三按钮对话框，其余 3 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮）已统一修复但未逐项断言，双按钮/其他特殊对话框未专门覆盖；1.8.13 的破坏性运行时检查未在 1.8.19 重跑；E-02 上游 i18n 化（改造上游页面）仍待后续。
+
+
+## v1.8.18 U-06 大字体检查扩展到诊断日志面板与“关于”对话框（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型清单/7 项权限与 1.8.17 相同，只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 28 个类 / 11,172 行。未生成 1.8.18 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/android_font_scale_check.py`（904 行）新增两级断言：从菜单进入“诊断日志（搜索 / 筛选 / 下载 / 分享）”，要求标题完整、`customPanel` 位于屏幕内、搜索框位于自定义视图内且高度 ≥48dp 并与 9 个操作按钮互不重叠；9 个操作按钮（复制本页、刷新、上一页、下一页、下载诊断、分享诊断、清空、关于、关闭）完整可见、位于自定义视图内、相互不重叠且各 ≥48dp。再点击“关于”打开“关于 TinyASR 语音转写”，要求标题完整、正文非空且与按钮栏不重叠，LICENSES / CLOSE / UPDATES 三个按钮完整、不重叠、≥48dp；CLOSE 返回诊断日志面板，面板 Close 返回主界面。新增 `check_labeled_buttons` 用于无资源 ID 的自定义按钮定位与校验。
+- 结果行新增 `diagnostics_dialog=checked about_dialog=checked`，`ui_actions=20`。自动断言覆盖 9 个三按钮对话框中的 6 个（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文、关于）；其余 3 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮）未逐项自动断言，均已统一调用按钮栏修复辅助。诊断日志面板为自定义按钮布局，本次纳入 9 个按钮与搜索框校验；双按钮/其他特殊对话框未专门覆盖。
+- 1.8.17 APK 上扩展探针已先通过（`FONT_SCALE_CHECK_OK ... diagnostics_dialog=checked about_dialog=checked ui_actions=20`，清理回读 1.5）；实测 200% 字体下诊断面板搜索框高 207px、9 个操作按钮均 ≥126px，关于对话框三按钮各 143px。本版无需改动应用代码，只改工具、版本与文档；Java/资源/页面/WASM/模型权限与 643 条 `UiText` 词条、101/643 条映射未变。
+
+### 验证
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.18/42，既有 Android Debug 密钥库）均为 **1,038,374 字节 / `28f67af49ad02f230b712c27c44eb3de76c2b9b87ff2e8f27d4f8fb5397adb87`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.18-1.log`、`debug-build-1.8.18-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='42'`/`versionName='1.8.18'`；28 个 Java 类 / 11,172 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致，页面哈希不变。日志：`apk-check-1.8.18-debug.log`、`badging-1.8.18-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射；643 个词典条目覆盖 635 个不同中文文案；页面 124,076/123,781 字节与哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`。日志：`jvm-1.8.18.log`、`patch-1.8.18.log`、`release-tools-1.8.18.log`、`spdx-1.8.18.log`、`model-fixtures-1.8.18.log`、`lint-tests-1.8.18.log`、`lint-1.8.18.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 73 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.18.log`、`sast-summary-1.8.18.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 23.1s/82 字/5 段。日志：`e2e-1.8.18-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 39 字、`live-saved-en-preload` 31 字；`live-long-zh-commit` 26.1s/111 字/6 段。日志：`e2e-1.8.18-linux-piper-auto.log`。
+- **大字体检查（最终 1.8.18 APK，`--serial`）**：`FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked diagnostics_dialog=checked about_dialog=checked ui_actions=20`；清理回读 `font_scale='1.5'`（原值 1.5）。日志：`fontcheck-1.8.18.log`。
+- **大字体检查（最终 1.8.18 APK，`--avd` 自启动/清理）**：脚本自行启动 headless `tinyasr_test`，同样 `FONT_SCALE_CHECK_OK ... diagnostics_dialog=checked about_dialog=checked ui_actions=20`；清理回读 1.5 后停止其启动的模拟器。冷启动复查 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`，无 emulator 进程残留。日志：`fontcheck-1.8.18-avd.log`、`fontcheck-cleanup-1.8.18.log`。
+- **探针（1.8.17 APK，`--serial`）**：扩展后的脚本在旧版上同样 `FONT_SCALE_CHECK_OK ... diagnostics_dialog=checked about_dialog=checked ui_actions=20`，清理回读 1.5。日志：`fontcheck-1.8.17-diagnostics-probe.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 此前由字体检查安装 1.8.18；先以 `adb install -r -d` 回装 1.8.17/41（保留数据），再 `adb install -r dist/TinyASR-Android-1.8.18-debug.apk` 成功升至 1.8.18/42；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后一致（115 字节，仅 `onboarded=true`）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（font_scale=1.5）。日志：`upgrade-1.8.17-to-1.8.18-debug.log`、`smoke-1.8.18-debug.log`。
+- **CI 快速门禁**：`CI_OK version=1.8.18 (42) apk_check=skipped e2e=skipped repro=skipped release=skipped`（`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint`）。日志：`ci-skip-e2e-1.8.18.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.18 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查，不纳入默认 CI；自动断言覆盖 6/9 个三按钮对话框，其余 3 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮）已统一修复但未逐项断言，双按钮/其他特殊对话框未专门覆盖；1.8.13 的破坏性运行时检查未在 1.8.18 重跑。
+
+
+## v1.8.17 U-06 大字体检查扩展到编辑/粘贴与识别上下文自定义视图对话框（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码/资源/页面/WASM/模型清单/7 项权限与 1.8.16 相同，只扩展 AVD 大字体检查脚本、版本号、CHANGELOG 与文档。Java 28 个类 / 11,172 行。未生成 1.8.17 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/android_font_scale_check.py` 新增两个自定义视图对话框断言：从主界面“编辑 / 粘贴”打开编辑/粘贴文本对话框，断言标题完整、`customPanel` 与 `buttonPanel` 不重叠、EditText 位于自定义视图内，COPY ALL / CLOSE / PASTE 三按钮完整、不重叠、≥48dp 后 CLOSE 返回；从菜单进入识别上下文，断言 SAVE / CANCEL / CLEAR SAVED 三按钮与自定义视图布局后 CANCEL 返回。菜单滚动定位抽为共用 `open_menu_item`，既有首启失败、离线说明、引导 3/3、主界面、菜单 12 项与页面历史断言保持。
+- 结果行新增 `edit_dialog=checked context_dialog=checked`，`ui_actions=15`。自动断言现覆盖 9 个三按钮对话框中的 5 个（离线首启失败、引导 3/3、页面历史、编辑/粘贴、识别上下文）；其余 4 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮、关于）未逐项自动断言，均已统一调用按钮栏修复辅助。
+- 1.8.16 APK 上扩展探针已先通过（`FONT_SCALE_CHECK_OK ... edit_dialog=checked context_dialog=checked ui_actions=15`，清理回读 1.5），证明无需改动应用代码；本版只改工具、版本与文档。Java/资源/页面/WASM/模型权限与 643 条 `UiText` 词条、101/643 条映射未变。
+
+### 验证
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.17/41，既有 Android Debug 密钥库）均为 **1,038,374 字节 / `18da0f0e5d0ed0cf58d09a16bca218c7e8b6b099da8f08e51ad27544f472a807`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.17-1.log`、`debug-build-1.8.17-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='41'`/`versionName='1.8.17'`；28 个 Java 类 / 11,172 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.17-debug.log`、`badging-1.8.17-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射；643 个词典条目覆盖 635 个不同中文文案；页面 124,076/123,781 字节与哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.17 (41)` 且 Lint 0/0。日志：`jvm-1.8.17.log`、`patch-1.8.17.log`、`release-tools-1.8.17.log`、`spdx-1.8.17.log`、`model-fixtures-1.8.17.log`、`lint-tests-1.8.17.log`、`lint-1.8.17.log`、`ci-skip-e2e-1.8.17.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 73 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.17.log`、`sast-summary-1.8.17.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 33 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.17-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 53 字、`live-saved-en-preload` 39 字；`live-long-zh-commit` 23.1s/99 字/5 段。日志：`e2e-1.8.17-linux-piper-auto.log`。
+- **大字体检查（1.8.16 APK 探针）**：在 1.8.16 APK 上运行扩展脚本即通过：`FONT_SCALE_CHECK_OK ... startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked ui_actions=15`，清理回读 `font_scale='1.5'`。日志：`fontcheck-1.8.16-extended2-probe.log`。
+- **大字体检查（最终 1.8.17 APK，`--serial`）**：`FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked edit_dialog=checked context_dialog=checked ui_actions=15`。日志确认首启 Retry/Network/Offline、离线说明 Close/Retry、引导 3/3 Done/Skip/Features、主界面（WebView 965px）、页面历史 Turn on/Cancel/Clear history、编辑/粘贴 Copy all/Close/Paste（EditText 位于自定义视图内）与识别上下文 Save/Cancel/Clear saved（自定义视图与按钮栏分离）均完整可见、不重叠、≥48dp；菜单标题 `Menu · 1.8.17 (41)`、CLOSE 269×143px、前 5/12 项与滚动后 12/12 项通过；无 `FATAL EXCEPTION`；清理回读 1.5。日志：`fontcheck-1.8.17.log`。
+- **大字体检查（最终 1.8.17 APK，`--avd` 自启动/清理）**：脚本自行启动 headless `tinyasr_test`，同样 `FONT_SCALE_CHECK_OK ... edit_dialog=checked context_dialog=checked ui_actions=15`；清理回读 1.5 后停止其启动的模拟器。冷启动复查 `font_scale=1.5`、`captive_portal_*=null`、`wifi_on=0`，无 emulator 进程残留。日志：`fontcheck-1.8.17-avd.log`、`fontcheck-cleanup-1.8.17.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 此前由字体检查安装 1.8.17；先以 `adb install -r -d` 回装 1.8.16/40（保留数据），再 `adb install -r dist/TinyASR-Android-1.8.17-debug.apk` 成功升至 1.8.17/41；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 前后一致（115 字节，仅 `onboarded=true`）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（`font_scale=1.5`）。日志：`upgrade-1.8.16-to-1.8.17-debug.log`、`smoke-1.8.17-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.17 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查，不纳入默认 CI；自动断言覆盖 5/9 个三按钮对话框，其余 4 个（麦克风权限引导、WebView 兼容性、录音库含已保存录音时的三按钮、关于）已统一修复但未逐项断言，双按钮/特殊对话框未专门覆盖；1.8.13 的破坏性运行时检查未重跑。
+
+
+## v1.8.16 U-06 大字体修复扩展到全部三按钮对话框与引导/页面历史自动化（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；页面/WASM/模型清单/7 项权限、643 条 `UiText` 词条未改；原生把按钮栏可见性修复扩展到全部 9 个三按钮 `AlertDialog` 调用点，并扩展 AVD 大字体检查。Java 28 个类 / 11,172 行。未生成 1.8.16 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- 将 `MainActivity.ensureAlertButtonPanelVisible` 从离线首启失败对话框扩展到全部 9 个三按钮 `AlertDialog`：麦克风权限引导、编辑/粘贴、引导 3/3（完成/跳过/查看功能清单）、WebView 兼容性、离线首启失败、录音库、页面转写历史、识别上下文、关于。200% 字体下按实际按钮行高度保留按钮栏、正文滚动；复用既有 `UiText` 词条，未改页面/WASM/模型/权限。
+- 1.8.15 旧版实测引导 3/3 对话框的 `SKIP` 仅 210×68px（约 26dp），`FEATURES` 被挤出按钮栏；页面历史对话框三按钮原本完整可见。修复后三按钮均完整可见、互不重叠且 ≥48dp。
+- `tools/android_font_scale_check.py` 扩展：从引导 1/3 依次 NEXT 到 3/3，断言 DONE/SKIP/FEATURES 均完整、不重叠、≥48dp 后点击 SKIP；保留主界面与菜单 12 项/每行 ≥48dp 断言；新增从菜单打开“页面转写历史（仅本机）”，断言开启/取消/清空历史三按钮完整、不重叠、≥48dp 后点击取消返回主界面；输出新增 `onboarding=checked page_history=checked`。恢复 `font_scale`、4s+sync+1s 回读与停止模拟器逻辑不变。
+
+### 验证
+
+- **构建**：临时副本连续两次 `build-apk.ps1 -Debuggable`（1.8.16/40，既有 Android Debug 密钥库）均为 **1,038,374 字节 / `9eaa41917b927985cc5343b778394aff73c9f1b598790f6b177e3601c04f4679`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.16-1.log`、`debug-build-1.8.16-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='40'`/`versionName='1.8.16'`；28 个 Java 类 / 11,172 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.16-debug.log`、`badging-1.8.16-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射；643 个词典条目覆盖 635 个被包裹的不同中文文案；页面 124,076/123,781 字节与哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.16 (40)` 且 Lint 0/0。日志：`jvm-1.8.16.log`、`patch-1.8.16.log`、`release-tools-1.8.16.log`、`spdx-1.8.16.log`、`model-fixtures-1.8.16.log`、`lint-tests-1.8.16.log`、`lint-1.8.16.log`、`ci-skip-e2e-1.8.16.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 73 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.16.log`、`sast-summary-1.8.16.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 8 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 23.1s/84 字/5 段。日志：`e2e-1.8.16-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 39 字；`live-long-zh-commit` 23.1s/99 字/5 段。日志：`e2e-1.8.16-linux-piper-auto.log`。
+- **大字体检查（旧版 1.8.15 扩展负向验证）**：新增的引导 3/3 断言在 1.8.15 APK 上按预期失败：`FONT_SCALE_CHECK_FAILED: onboarding 3/3: button2 label 'SKIP' is 210x68px, below 48dp (126px)`；`finally` 恢复 `font_scale=1.5` 并回读。日志：`fontcheck-1.8.15-extended-negative.log`。
+- **大字体检查（最终 1.8.16 APK，`--serial`）**：`FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked onboarding=checked page_history=checked ui_actions=10`。日志确认首启 Retry/Network/Offline 与离线说明 Close/Retry、引导 3/3 Done/Skip/Features、主界面标题/副标题/Menu+4 按钮（WebView 965px）、页面历史 Turn on/Cancel/Clear history 均完整可见、不重叠且 ≥48dp；菜单标题 `Menu · 1.8.16 (40)`、CLOSE 269×143px、首屏 5/12 项和滚动后 12/12 项满足断言；无 `FATAL EXCEPTION`；清理回读 1.5。日志：`fontcheck-1.8.16.log`。
+- **大字体检查（最终 1.8.16 APK，`--avd` 自启动/清理）**：脚本自行启动 headless `tinyasr_test`，同样输出 `FONT_SCALE_CHECK_OK ... onboarding=checked page_history=checked ui_actions=10`；清理回读 1.5 后停止其启动的模拟器。冷启动复查：`font_scale=1.5`、`captive_portal_http_url=null`、`captive_portal_https_url=null`、`wifi_on=0`，无 emulator 进程残留。日志：`fontcheck-1.8.16-avd.log`、`fontcheck-cleanup-1.8.16.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 此前由字体检查安装 1.8.16；先以 `adb install -r -d` 回装 1.8.15/39（保留数据），再 `adb install -r dist/TinyASR-Android-1.8.16-debug.apk` 成功升至 1.8.16/40；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 升级前后一致（115 字节，仅 `onboarded=true`）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（`font_scale=1.5`）。日志：`upgrade-1.8.15-to-1.8.16-debug.log`、`smoke-1.8.16-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；未使用发布密钥、未生成 1.8.16 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为仅模拟器的破坏性检查（清应用数据、改字体缩放、默认要求离线 AVD），不纳入默认 CI；自动断言覆盖首启失败、离线说明、引导 3/3、主界面、菜单与页面历史；**麦克风权限引导、编辑/粘贴、WebView 兼容性、录音库、识别上下文、关于**已统一调用修复辅助，但未逐项自动断言；1.8.13 的破坏性运行时检查未重跑。
+
+
+## v1.8.15 U-06 大字体可访问性修复与 200% 字体/触控目标自动化（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；页面/WASM/模型清单/7 项权限不变，643 条 `UiText` 词条与 643 条原生映射不变。原生仅修复离线首启失败对话框的 200% 字体布局并新增可重复的 AVD 大字体检查；Java 28 个类 / 11,164 行。未生成 1.8.15 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- 修复 `MainActivity.maybeShowPreparationFailure` 的离线首启失败对话框在 `font_scale=2.0`（200%）下的按钮裁切：旧版在 1080×1920/420dpi AVD 上三个按钮（Retry / Network / Offline）竖排后超过按钮栏可见高度，`NETWORK` 被挤出、`OFFLINE` 仅露出 327×68px（约 26dp，低于 48dp=126px）。现在对话框正文只保留联网需求、错误详情与既有的“网络设置/离线说明”提示；四条“可以尝试”排查指引迁入可滚动正文的“离线使用与网络说明”对话框，全部复用既有 `UiText` 词条。
+- 新增 `MainActivity.ensureAlertButtonPanelVisible`：对话框显示后经 `post` 沿任一按钮的父级链定位实际按钮行及其外层 `ScrollView`（不使用 `getIdentifier`），当按钮行内容高度大于按钮栏当前高度时提高其 `minimumHeight` 并重新布局；正文在剩余空间内滚动，三个按钮均完整可见且互不重叠。
+- 新增 `tools/android_font_scale_check.py`（仅 Python 标准库 + adb/emulator，复用 `android_smoke.py` 的 adb/UI 辅助）：仅接受模拟器/`--avd`；安装 APK、清应用数据、授予通知权限，保存原 `font_scale` 后设为 2.0；验证离线首启失败对话框标题/正文与三个按钮、离线说明 Close/Retry、主界面标题/副标题/Menu+4 按钮完整标签与 ≥48dp/无重叠/WebView 有效高度；打开菜单验证标题 `Menu · <versionName> (<versionCode>)`、CLOSE、首屏前 5 项及滚动后全部 12 项均完整可见且每行 ≥48dp；扫描本应用 `FATAL EXCEPTION`；`finally` 恢复原 `font_scale`（等待 4s + `sync` + 1s 并回读），并停止其启动的模拟器。默认要求离线 AVD 出现首启失败对话框，联网 AVD 可 `--allow-online`；会清应用数据并临时改字体缩放，**不纳入默认 CI，不指向共享/实体设备**。
+- `tools/android_smoke.py` 仅更新文档字符串提及新的可选字体检查；页面、WASM、模型清单与权限未改。
+
+### 验证
+
+- **构建**：临时副本中连续两次 `build-apk.ps1 -Debuggable`（1.8.15/39，既有 Android Debug 密钥库）均为 **1,038,374 字节 / `72db11dafb77ac71e2462919febf71f50d28bcc6269e9a77c417608aa8769352`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.15-1.log`、`debug-build-1.8.15-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='39'`/`versionName='1.8.15'`；28 个 Java 类 / 11,164 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.15-debug.log`、`badging-1.8.15-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射；643 个词典条目覆盖 635 个被包裹的不同中文文案；页面 124,076/123,781 字节与哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=76`（新增 Python 工具）；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**（初次实现的 `getIdentifier` 警告已改用按钮父级链定位，清零）；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.15 (39)` 且 Lint 0/0。日志：`jvm-1.8.15.log`、`patch-1.8.15.log`、`release-tools-1.8.15.log`、`spdx-1.8.15.log`、`model-fixtures-1.8.15.log`、`lint-tests-1.8.15.log`、`lint-1.8.15.log`、`ci-skip-e2e-1.8.15.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 **73** 个 Java/Python 文件（新增字体检查工具），不引入 baseline。日志：`sast-1.8.15.log`、`sast-summary-1.8.15.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 8 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.15-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 53 字、`live-saved-en-preload` 33 字；`live-long-zh-commit` 23.1s/103 字/6 段。日志：`e2e-1.8.15-linux-piper-auto.log`。
+- **大字体检查（旧版负向验证）**：在 1.8.14 APK 上先运行 `android_font_scale_check.py --serial emulator-5554`，按预期失败：`FONT_SCALE_CHECK_FAILED: startup failure dialog: button2 label 'OFFLINE' is 327x68px, below 48dp (126px)`；`finally` 将 `font_scale=2.0` 恢复为 1.5 并回读确认。日志：`fontcheck-1.8.14-negative.log`。
+- **大字体检查（最终 APK，`--serial`）**：`FONT_SCALE_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 font_scale=2.0 original=1.5 screen=1080x1920 density=420 main_buttons=5 menu_items=12 startup_dialog=checked ui_actions=5`；日志显示首启对话框 Retry/Network/Offline 与离线说明 Close/Retry 均完整可见、不重叠且 ≥48dp；主界面标题/副标题/Menu+4 按钮完整、无重叠、≥48dp，WebView 高 965px；菜单标题 `Menu · 1.8.15 (39)`、CLOSE 269×143px、首屏 5/12 项和滚动后 12/12 项均完整且每行 ≥48dp；清理回读 `font_scale='1.5'`。日志：`fontcheck-1.8.15.log`。
+- **大字体检查（最终 APK，`--avd` 自启动/清理）**：脚本自行启动 headless `tinyasr_test` 并完成同样断言，输出 `FONT_SCALE_CHECK_OK ... font_scale=2.0 original=1.5 ... startup_dialog=checked ui_actions=5`；清理回读 1.5 后停止其启动的模拟器。随后冷启动复查：`font_scale=1.5`、`captive_portal_http_url=null`、`captive_portal_https_url=null`、`wifi_on=0` 持久化；无 emulator 进程残留。日志：`fontcheck-1.8.15-avd.log`、`fontcheck-cleanup-1.8.15.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 此前由字体检查安装 1.8.15；为验证升级路径，先以 `adb install -r -d` 回装 1.8.14/38（保留数据），再 `adb install -r dist/TinyASR-Android-1.8.15-debug.apk` 成功升至 1.8.15/39；`firstInstallTime` 保持 `2026-12-31 09:12:15`，`settings.xml` 升级前后一致（115 字节，仅 `onboarded=true`）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（`font_scale=1.5`）。日志：`upgrade-1.8.14-to-1.8.15-debug.log`、`smoke-1.8.15-debug.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；9 条 Semgrep 规则为项目定向规则，2 条 WARNING 为有意设计；未使用发布密钥、未生成 1.8.15 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖。字体检查为**仅模拟器的破坏性检查**（清应用数据、改字体缩放、默认要求离线 AVD），不纳入默认 CI；本轮只断言离线首启失败对话框、离线说明、主界面与菜单，**未覆盖其他多按钮对话框**（如引导最后一步、页面历史等）及真机视觉走查。1.8.14 的页面空状态/动效仅在前版验证；1.8.13 的破坏性运行时检查未在本版重跑。
+
+
+## v1.8.14 U-06 页面空状态插画与小范围动效：纯 CSS/SVG、入场动画与 `prefers-reduced-motion`（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；原生 Java/资源、权限、WASM 与模型清单与 1.8.13 相同；本版在页面 CSS 注入层增加空状态插画与小范围动效、重新生成中英文页面并递增版本号。未生成 1.8.14 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/prepare_web_assets.py` 的 `mobile-css` 注入块新增 `#out > .empty`：保留原占位文字与 DOM，使用装饰性 `::before` 呈现 88px 圆角卡片和麦克风/声波 SVG 图标（base64 data URI；浅色描边 `#2f6fde`、深色 `#6b9cf0`，卡片底色/描边复用页面 `--surface`/`--line`）；文字居中、14px、`--muted`。不新增 DOM、JS、ARIA 文本或 i18n 词条，空状态仍由原文本向辅助技术表达；既有 CSP 已允许 `data:` 图片，未放宽策略。
+- 新增 `tinyasrEmptyIn` 入场动画（0.32s：透明度 + 6px 上移 + 0.96→1 缩放）；`@media (prefers-reduced-motion: reduce)` 下关闭空状态入场、录音点 `tinyasrPulse` 与时间轴光标动画，并移除 `#recLevel > i` 与 `#out .tl-seg` 过渡。
+- 重新生成 `app/src/main/assets/web/index.html`（124,076 字节 / `5a6922664f516d363e5360dc9285d47102d0807df742a2a4562e4064b06ecd7b`）与 `index_en.html`（123,781 字节 / `8eac343e4b59a1d0802a45a532d1146909f2075620c46010e7197065981735fa`）；英文页无 CJK，WASM/模型清单/权限/原生代码与资源未改。
+- Playwright 静态渲染生成页（Chromium 1260）确认：浅/深色卡片与图标正常；空状态伪元素 88×88px、圆角 26px、动画 `tinyasrEmptyIn`；深色媒体查询切换图标 data URI；`prefers-reduced-motion: reduce` 下空状态动画计算值为 `none`。截图：`build/verification/empty-state-1.8.14-light.png`、`empty-state-1.8.14-dark.png`。
+
+### 验证
+
+- **构建**：临时副本中连续两次 `build-apk.ps1 -Debuggable`（1.8.14/38，既有 Android Debug 密钥库）均为 **1,034,278 字节 / `a6b0a49b40b0d4fad9ad4259d082afb20f8f37a7baa229f8bae0975a6c005b6d`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.14-1.log`、`debug-build-1.8.14-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='38'`/`versionName='1.8.14'`；28 个 Java 类 / 11,136 行（未改 Java）；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.14-debug.log`、`badging-1.8.14-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射；页面字节变为 124,076/123,781，中英文脚本 `node --check` 通过）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=75`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.14 (38)` 且 Lint 0/0。日志：`prepare-web-1.8.14.log`、`jvm-1.8.14.log`、`patch-1.8.14.log`、`release-tools-1.8.14.log`、`spdx-1.8.14.log`、`model-fixtures-1.8.14.log`、`lint-tests-1.8.14.log`、`lint-1.8.14.log`、`ci-skip-e2e-1.8.14.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 72 个 Java/Python 文件，不引入 baseline。日志：`sast-1.8.14.log`、`sast-summary-1.8.14.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 8 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.14-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 15 字、`live-en-in-zh-locale` 53 字、`live-saved-en-preload` 22 字；`live-long-zh-commit` 24.1s/105 字/6 段。日志：`e2e-1.8.14-linux-piper-auto.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.13/37；`adb install -r dist/TinyASR-Android-1.8.14-debug.apk` 成功，升级后 1.8.14/38；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`settings.xml` 升级前后完全一致（115 字节，仅 `onboarded=true`）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（`font_scale=1.5`）；模拟器已停止，无 emulator 进程残留。日志：`upgrade-1.8.13-to-1.8.14-debug.log`、`smoke-1.8.14-debug.log`。
+- **运行时检查**：本版只改页面 CSS，未重跑 `tools/android_runtime_check.py`；1.8.13 的最后一次 `--avd` 实跑仍为 `RUNTIME_CHECK_OK`，清理回读与冷启动 `captive_portal_*=null`、`wifi_on=0`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；9 条 Semgrep 规则为项目定向规则，2 条 WARNING 为有意设计；未使用发布密钥、未生成 1.8.14 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖；空状态验证为 Chromium 静态渲染 + AVD 冒烟，不等同真机视觉走查；1.8.14 未重跑 1.8.12 的 200% 字体抽查，也未做 Material 3 迁移。
+
+
+## v1.8.13 E-01/E-06 可重复 AVD 运行时检查：真实模型下载→离线缓存复用→`-no-audio` 原生回退（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.12 完全相同；新增可重复 AVD 运行时检查脚本、版本号、CHANGELOG 与文档。未生成 1.8.13 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- 新增 `tools/android_runtime_check.py`（仅 Python 标准库 + adb/emulator，复用 `android_smoke.py` 的 adb/UI 辅助）：在专用静音 AVD 上自动启动临时本地 204 captive-portal 探测、`adb root`、连接 AndroidWifi 并等待默认网络具备 `INTERNET&VALIDATED&NOT_SUSPENDED`；安装 APK、`pm clear`、授予 `RECORD_AUDIO` 与 `POST_NOTIFICATIONS`、跳过首启引导；验证 3 个基础组件真实下载及 `.verified`、设备 `sha256sum` 与 `model-manifest.json` 一致；开始/停止录音触发 `openMic NotReadableError → AudioRecord 16 kHz` 回退并真实下载/校验 `en-ru-uk.tzf.gz`；关闭 Wi‑Fi（`Active default network: none`）后强停重启验证基础组件 `cache hit`/Ready，离线录音停止验证 `cache hit: en-ru-uk.tzf.gz` 与 `Done: English`；检查无本应用 `FATAL EXCEPTION`。
+- 清理与安全边界：脚本仅接受 `--avd` 或 `emulator-*` 串口，会清空测试 AVD 的应用数据/模型并临时改网络设置，**不得指向共享或实体设备**；真实下载依赖宿主网络访问模型镜像，**不纳入默认 CI 门禁**。退出时恢复原 `captive_portal_http_url`/`https_url` 与 Wi‑Fi 开关状态，等待 SettingsProvider 提交（4s）+ `sync` + 1s 后回读，再停止其启动的模拟器。`--log-dir` 可保存各阶段 UTF-8 logcat（`online-base.log`、`online-language.log`、`offline-startup.log`、`offline-language.log`）。
+- 本版未改应用 Java/资源/页面/WASM/模型清单/权限；APK 仅版本号/CHANGELOG 与文档变化，运行时检查脚本不进入 APK。
+
+### 验证（2027-01-01 本地）
+
+- **构建**：临时副本中连续两次 `build-apk.ps1 -Debuggable`（1.8.13/37，既有 Android Debug 密钥库）均为 **1,030,182 字节 / `877c8223d81761456538ce8b5be675407dbbab3152b48f952aebd9a26020bdd1`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.13-1.log`、`debug-build-1.8.13-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='37'`/`versionName='1.8.13'`；28 个 Java 类 / 11,136 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.13-debug.log`、`badging-1.8.13-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射，页面哈希/字节未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=75`（新增工具文件）；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.13 (37)` 且 Lint 0/0。日志：`jvm-1.8.13.log`、`patch-1.8.13.log`、`release-tools-1.8.13.log`、`spdx-1.8.13.log`、`model-fixtures-1.8.13.log`、`lint-1.8.13.log`、`lint-tests-1.8.13.log`、`ci-skip-e2e-1.8.13.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`）；扫描 72 个文件（新增 Python 工具未产生发现），不引入 baseline。日志：`sast-1.8.13.log`、`sast-summary-1.8.13.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；`live-zh-in-en-locale` 12 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.13-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；`live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 53 字、`live-saved-en-preload` 33 字；`live-long-zh-commit` 23.1s/98 字/6 段。日志：`e2e-1.8.13-linux-piper-auto.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.12/36；`adb install -r dist/TinyASR-Android-1.8.13-debug.apk` 成功，升级后 1.8.13/37；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`settings.xml` 升级前后完全一致（115 字节，`onboarded=true`；该 AVD 已被上一轮自动检查清过数据）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（`font_scale=1.5`）。日志：`upgrade-1.8.12-to-1.8.13-debug.log`、`smoke-1.8.13-debug.log`。
+- **可重复 AVD 运行时检查（新脚本实跑）**：
+  - 首次用 1.8.12 APK 运行通过，随后用最终 1.8.13 APK 以 `--avd tinyasr_test` 运行通过，均输出 `RUNTIME_CHECK_OK package=com.tinyasr.mobile serial=emulator-5554 online_base=3 online_lang=en-ru-uk offline_base=3 offline_lang=en-ru-uk native_fallback=ok`；无本应用 `FATAL EXCEPTION`。
+  - 阶段日志（UTF-8，`build/verification/runtime-auto-1.8.13/`）：`online-base.log`（59 行，3 个基础组件 `model cached and verified` + 设备哈希校验）；`online-language.log`（117 行，`openMic(true) failed: NotReadableError` → `native AudioRecord started: source=MIC(1) rate=16000` → `native mic streaming`；`en-ru-uk.tzf.gz` `model cached and verified`；`Done: English`）；`offline-startup.log`（38 行，`Active default network: none` 后三个 `cache hit` + Ready）；`offline-language.log`（89 行，`openMic...NotReadableError`、原生分块、`cache hit: en-ru-uk.tzf.gz`、`Done: English`，无启动/网络失败）。
+  - 清理回读：`captive_portal_http_url='null'`、`captive_portal_https_url='null'`、`wifi_on='0'`；随后冷启动检查持久化为 `null/null/0`（`runtime-cleanup-1.8.13.log`），模拟器已停止。此前 AVD 曾遗留测试用 captive-portal URL（先为 18789，后为首次脚本运行的临时端口）；原因是 SettingsProvider 提交在模拟器被提前关闭时未落盘，脚本现已等待 4s + `sync` + 1s 并回读，遗留 URL 已删除并通过冷启动持久化检查。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；9 条 Semgrep 规则为项目定向规则，2 条 WARNING 为有意设计；未使用发布密钥、未生成 1.8.13 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖；运行时检查为**仅模拟器的破坏性集成检查**（依赖宿主网络与 `-no-audio`），默认 CI 不运行，不能替代实体真机或真实语音转写；本版未改应用代码，1.8.12 的 200% 字体抽查与设计 token 视觉检查未在 1.8.13 重跑。
+
+## v1.8.12 U-06 设计 token：原生颜色、间距、圆角与字号资源化（2027-01-01，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；不改页面、WASM、模型清单、权限与现有浅色/深色视觉；未生成 1.8.12 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- 新增 `res/values/dimens.xml`（设计 token）：间距 `space_2/3/4/6/8/10/12/14/16/18/20`（dp）、`touch_target_min=48dp`、`radius_button=10dp`、`stroke_thin=1dp`、`progress_bar_height=3dp`、`bottom_bar_elevation=8dp`；字号 `type_overline=11sp`、`type_caption=12sp`、`type_label=13sp`、`type_body=14sp`、`type_title_small=15sp`、`type_input=16sp`、`type_title=19sp`，以及按钮自适应字号范围 `type_button_compact_min/max=9/13sp`、`type_button_min/max=10/14sp`。全部 token 均被资源或代码引用。
+- `values/colors.xml` 与 `values-night/colors.xml` 同时新增 `on_accent=#FFFFFF`、`ripple_neutral=#22000000`、`ripple_on_accent=#33FFFFFF`；`bg_btn`/`bg_btn_primary` 与布局引用这些颜色及圆角/描边 token，移除 XML 中的硬编码颜色与尺寸。
+- `MainActivity` 通过 `dimenPx(...)`、`setTextSizeToken(...)` 与 `setupButtonText(Button, R.dimen..., R.dimen..., maxLines)` 引用同一套 token：替换 87 处常见间距 `dp()` 字面量与 28 处 `setTextSize` 字面量，`Color.WHITE` 改为 `getColor(R.color.on_accent)`。按钮自适应字号继续使用平台 API，改以按字体缩放换算后的 px 传入（步长等价 1sp）；仅保留对话框高度/滚动区等布局专用 `dp()` 计算（62/72/260/300/320/340/360/460dp）。浅色/深色配色、字号、间距、圆角与 ≥48dp 触控目标均保持原值。
+- 页面已使用 CSS `var(--...)` 颜色变量；本版不改页面/CSS/WASM、模型清单与 7 项权限，页面哈希保持 `dbe933e0…e15` / `530ff978…3691`。
+
+### 验证（2027-01-01 本地）
+
+- **构建**：临时副本中连续两次 `build-apk.ps1 -Debuggable`（1.8.12/36，既有 Android Debug 密钥库）均为 **1,030,182 字节 / `499809c7585bd956a64db5ae1eff76202a92e106f18eb889c91143385dcb89df`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.12-1.log`、`debug-build-1.8.12-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='36'`/`versionName='1.8.12'`；28 个 Java 类 / **11,136 行**（MainActivity 增加 11 行）；包内 CHANGELOG（中英文）/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.12-debug.log`、`badging-1.8.12-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射，页面/WASM 字节未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=74`；`FETCH_MODELS_TESTS_OK passed=17 failed=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；**`LINT_OK errors=0 warnings=0 issues=0`**（`lint-results.txt`: `No issues found.`）；`ci.ps1 -SkipBuild -SkipApkCheck -SkipReleaseArtifacts -SkipE2e -WithLint` 输出 `CI_OK version=1.8.12 (36)` 且 Lint 0/0。日志：`jvm-1.8.12.log`、`patch-1.8.12.log`、`release-tools-1.8.12.log`、`spdx-1.8.12.log`、`model-fixtures-1.8.12.log`、`lint-1.8.12.log`、`lint-tests-1.8.12.log`、`ci-skip-e2e-1.8.12.log`。
+- **SAST（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`（0 ERROR；2 条 WARNING 仍为有意保留的 `MainActivity.java:657` `setJavaScriptEnabled(true)` 与 `:689` `addJavascriptInterface`，扫描 71 个文件；不引入 baseline）。日志：`sast-1.8.12.log`、`sast-summary-1.8.12.txt`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；实时检测 `live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22.1s/79 字/5 段。日志：`e2e-1.8.12-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字、中文 38 字/2 段；实时 `live-zh-in-en-locale` 16 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 39 字；`live-long-zh-commit` 23.1s/99 字/5 段。日志：`e2e-1.8.12-linux-piper-auto.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.11/35；`adb install -r dist/TinyASR-Android-1.8.12-debug.apk` 成功，升级后 1.8.12/36；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`settings.xml` 升级前后完全一致（115 字节，`onboarded=true`；该 AVD 在上一轮运行验证中已清过数据，因此没有其他已持久化偏好）。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`（本次冒烟时 AVD `font_scale=1.5`）。日志：`upgrade-1.8.11-to-1.8.12-debug.log`、`smoke-1.8.12-debug.log`。
+- **200% 字体定向检查**：临时设 `font_scale=2.0`（测后恢复为 `1.5`）。冒烟清数据且无网络时，启动失败对话框与离线说明完整；主页面标题/副标题和底部四个按钮文字完整无省略号，底部按钮高 194px（74dp）≥48dp，Menu 高 126px（48dp）；菜单对话框标题和前 5 项完整可见、CLOSE 可见（其余项需滚动，与之前一致）。证据：`font200-token-1.8.12.log`。
+- **未执行/限制**：GitHub Actions 托管 SAST/E2E 尚未实际运行（未推送）；9 条 Semgrep 规则为项目定向规则，2 条 WARNING 为有意设计；未使用发布密钥、未生成 1.8.12 源码包/发布清单；实体真机 64 项仍暂缓，真实 TalkBack/小屏/分屏、真实麦克风/路由、Android 8–9 回退未覆盖；设计 token 覆盖原生资源颜色/间距/圆角/字号，未做动效系统、空状态插画或 Material 3 迁移；页面 CSS 已有颜色变量且本版未改；1.8.12 APK 未重跑真实网络下载/原生回退验证（2027-01-01 已在既有 1.8.11 APK 上手动验证）。
+
+## v1.8.11 S-07 专用 SAST：固定版本 Semgrep、本地规则与只报告 CI（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用代码、资源、页面、WASM、模型清单与 7 项权限与 1.8.10 完全相同，仅新增 SAST 工具/规则、CI Ubuntu 作业步骤与文档。未生成 1.8.11 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- 新增 `tools/sast_scan.py`：固定 `semgrep==1.190.0`，仅使用 `tools/sast_rules.yml` 的本地规则，`--metrics=off`、`--disable-version-check`、`--no-git-ignore`，只读扫描 `app/src/main/java` 与 `tools`；原始 `semgrep.json`、`semgrep.stderr.log` 与 `sast-summary.txt` 写入 `build/sast/`。工具缺失、版本不符、Semgrep 出错或结果不可解析时失败；**发现的规则命中只报告、不使脚本失败**。
+- 新增 `tools/sast_rules.yml`（9 条规则）：WebView 危险设置（允许文件/通用访问、自动开窗、宽松混合内容）、JavaScript 启用、`addJavascriptInterface`、Java 进程执行、弱摘要（MD5/SHA-1）、弱/ECB 加密、Python `shell=True`、Python 动态代码执行/不安全反序列化、Python TLS 校验关闭。
+- `.github/workflows/ci.yml`：`host` matrix 增加 `sast: false|true`；Ubuntu 作业在主机门禁后安装 `semgrep==1.190.0`，运行 `python tools/sast_scan.py --out build/sast`，并上传 `sast-ubuntu-latest` artifact；Windows 跳过。YAML 解析通过（jobs=`host`/`apk-smoke`，仅 Ubuntu `sast=true`）。
+- Semgrep 仅作为开发/CI 工具，不进入 APK，不新增应用权限、网络请求或运行时依赖；本版未改应用 Java/资源。
+
+### 验证（2026-12-31/2027-01-01 本地）
+
+- **SAST 本地实跑（WSL）**：`SAST_REPORT_ONLY semgrep=1.190.0 rules=9 findings=2`，`errors=0`，扫描 71 个 Java/Python 文件（`paths.scanned=71`），0 ERROR / 2 WARNING：`MainActivity.java:657` 的 `setJavaScriptEnabled(true)` 与 `MainActivity.java:689` 的 `addJavascriptInterface(...)`；两条均为打包本地页面与受信桥的有意能力，报告如实列出、不阻断门禁、不引入 baseline。日志：`sast-1.8.11.log`、`sast-summary-1.8.11.txt`，原始报告在 `build/sast/`。
+- **构建**：连续两次 `build-apk.ps1 -Debuggable`（1.8.11/35，既有 Android Debug 密钥库）均为 **1,026,086 字节 / `7a3efa66aebd7b527b0d66a9514961e2b94a194148cb9f17d96c8ff60b1c7f43`**，字节一致；证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.11-1.log`、`debug-build-1.8.11-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：28 条目、7 项权限、`application-debuggable`；badging 为 `versionCode='35'`/`versionName='1.8.11'`；28 个 Java 类 / 11,125 行；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.11-debug.log`、`badging-1.8.11-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**（`DiagLogTest` 39）；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射，页面/WASM 哈希未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=74`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`；`LINT_OK errors=0 warnings=0 issues=0`。日志：`jvm-1.8.11.log`、`patch-1.8.11.log`、`release-tools-1.8.11.log`、`spdx-1.8.11.log`、`lint-1.8.11.log`、`lint-tests-1.8.11.log`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；实时检测 `live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 21s/79 字/5 段。日志：`e2e-1.8.11-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；实时 `live-saved-en-preload` 39 字；`live-long-zh-commit` 22s/99 字/5 段。日志：`e2e-1.8.11-linux-piper-auto.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.10/34；`adb install -r dist/TinyASR-Android-1.8.11-debug.apk` 成功，升级后 1.8.11/35；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop`、`page_history=false` 全部保留；MainActivity 正常前台。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`。日志：`upgrade-1.8.10-to-1.8.11-debug.log`、`smoke-1.8.11-debug.log`。
+- **补充运行时验证（2027-01-01，Android 15 ATD AVD，无源码/APK 变更）**：使用既有 `dist/TinyASR-Android-1.8.11-debug.apk`（哈希/大小未变）完成真实模型下载→离线缓存复用与 `-no-audio` 原生回退的手动 AVD 验证；完整方法、命令前提与边界见 `build/verification/RUNTIME-1.8.11-README.txt`。
+  - **网络前提（仅测试环境）**：AVD 启动时 Wi-Fi 未连接；`adb root` 后执行 `cmd wifi connect-network AndroidWifi open` 获得 `wlan0` 10.0.2.16。由于验证探测被阻断，网络处于 `PARTIAL_CONNECTIVITY`，应用按设计拒绝下载（模型路由 HTTP 503，页面提示无网络，日志 `model-download-no-validated-network-1.8.11.log`）。测试时在宿主机临时启动返回 204 的本地 HTTP 服务（10.0.2.2:18789），并临时将 `captive_portal_http_url`/`captive_portal_https_url` 指向它；重连 Wi‑Fi 后 Android 记录 `isCaptivePortal: isSuccessful()=true`，默认网络包含 `INTERNET&VALIDATED&NOT_SUSPENDED`。测试后已删除这两项设置、关闭 Wi‑Fi、停止模拟器与临时 204 服务并删除临时脚本。该设置只是测试脚手架，不属于应用或仓库。
+  - **真实下载与校验**：清空应用数据后联网启动，从 `hf-mirror.com` 真实下载并 `model cached and verified` 3 个基础组件：`tinypar.tpar.gz` 714,826 字节 SHA-256 `cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50`、`silero_vad.onnx.gz` 1,936,861 字节 `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13`、`tinylid.bin.gz` 3,877,996 字节 `40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876`；页面进入 `Ready`。随后在录音模式触发按需下载并校验语言包 `en-ru-uk.tzf.gz` 33,400,935 字节 SHA-256 `5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53`，页面显示 `Done: English`。设备端 `run-as com.tinyasr.mobile sha256sum files/models/<file>` 与 4 个 `.verified` 标记均与 `model-manifest.json` 一致。日志：`model-download-online-1.8.11.log`（解码后 58 行）、`model-download-language-1.8.11.log`（104 行；原始 .log 为 PowerShell 5.1 重定向的 UTF-16LE BOM）。
+  - **离线缓存复用**：关闭 Wi‑Fi（默认网络为 `none`）后强停并重启，日志对 3 个基础组件均记录 `cache hit`，页面 `Ready` 且无下载尝试（`model-cache-offline-1.8.11.log`，39 行）。缓存 `en-ru-uk` 后再次关 Wi‑Fi 重启，4 个模型及 `.verified` 保留，基础组件缓存命中并 `Ready`（`model-cache-offline-all-1.8.11.log`，38 行）。在无网络状态开始并停止录音后，日志出现 `cache hit: en-ru-uk.tzf.gz`，页面到达 `Done: English`，无下载失败（`model-cache-offline-language-1.8.11.log`，101 行）。首次尚未缓存 `en-ru-uk` 时的离线录音会出现预期的语言包下载失败提示，缓存后不再失败。
+  - **`-no-audio` 原生回退**：AVD 以 `-no-audio` 启动并授予 `RECORD_AUDIO`。点击开始录音后，WebView `openMic(true)` 与 `openMic(false)` 均失败（`NotReadableError: Could not start audio source`），页面自动回退：日志依次为 `audio focus requested: granted`、`native AudioRecord started: source=MIC(1) rate=16000 bufferBytes=6400 readSamples=1600`、`bridge startNativeMic -> OK ...`、`page-status: Listening…`、`native mic first chunk delivered: 512 samples (capture rate 16000)` 及持续 `native mic streaming: chunks=… running=true`（一轮观察到 850 块 / 16.24 s）。因虚拟输入静音，页面显示 `Microphone “default” has no sound (16000 Hz, peak -72 dBFS)`；停止后日志记录 `native AudioRecord stopped; totalSamples=…`、`bridge/native stopNativeMic -> OK stopped samples=…`，页面 `Stopped.`。证据：`native-mic-fallback-1.8.11.log`（100 行；原始 .log 为 UTF-16LE BOM）及上述录音日志。**限制**：静音输入不能验证真实语音经原生回退后的转写文本正确性。
+- **未执行/限制**：GitHub Actions 的 Ubuntu SAST 安装/扫描/artifact 上传尚未实际托管运行（未推送）；本地 WSL 扫描已验证脚本与规则；Semgrep 规则是面向本项目的 9 条定向规则，不是穷尽式全量规则库；2 条 WARNING 为有意设计，未有 ERROR。未使用发布密钥、未生成 1.8.11 源码包/发布清单；实体真机 64 项仍暂缓。真实模型下载→离线缓存复用与 `-no-audio` 原生回退已于 2027-01-01 在 AVD 手动验证（非可重复自动化、非托管 CI；AVD 网络依赖测试用的临时本地 204 探测，已恢复；静音输入未验证真实语音转写）；可重复自动验证、macOS 托管 E2E、U-06 设计 token/真机无障碍与 E-02 上游 i18n 化仍待后续。
+
+## v1.8.10 U-06 Android Lint warning 清零、图标与备份规则整理（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；页面、WASM、模型清单与 7 项权限未改，变更集中在 Java 兼容性、资源配置、启动图标与备份规则。未生成 1.8.10 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- **Lint 从 41 warning 清零到 0**：分类为 `ObsoleteSdkInt` 16、`SetTextI18n` 10、`ApplySharedPref` 2、`MissingVersion` 2、`UnusedResources` 2、`MonochromeLauncherIcon` 2，以及 `InlinedApi`、`PrivateApi`、`UnusedAttribute`、`AppBundleLocaleChanges`、`SetJavaScriptEnabled`、`DataExtractionRules`、`Overdraw` 各 1。
+- **API 兼容性**：移除 minSdk 26 下不可达的 `SDK_INT` 分支（后台录音/下载服务通知与前台服务、音频焦点、WebView autofill、麦克风权限提示），直接使用通知渠道与 `PendingIntent.FLAG_IMMUTABLE`；`WebAssetServer.hasUsableNetwork()` 仅在 API 28+ 检查 `NET_CAPABILITY_NOT_SUSPENDED`，修复 Android 8.0/8.1 把已验证网络误判为不可用而阻止下载的问题。
+- **资源与图标**：删除未使用的 `accent_dark`/`live` 颜色（含 night 副本）和旧版 5 个密度的 10 个 launcher PNG；`mipmap-anydpi-v26` 重命名为 `mipmap-anydpi`；两个自适应图标加入 `<monochrome>` 层（使用现有白色波形前景）以支持 Android 13+ 主题图标；根布局移除与主题重复的背景以减少 overdraw；标题保留 `accessibilityHeading`（API 28+）并标注 `tools:targetApi="28"`。
+- **备份规则**：新增 `app/src/main/res/xml/data_extraction_rules.xml`，在 `cloud-backup` 与 `device-transfer` 中排除 `root`/`file`/`database`/`sharedpref`/`external` 全部数据；清单显式设置 `dataExtractionRules`、`fullBackupContent="false"` 与既有 `allowBackup="false"`。
+- **Java 细节**：`SetTextI18n` 改为经 `MainActivity.setUiText()` 设置已本地化文本，文案不变；`@SuppressLint` 仅用于带说明的有意行为（`SetJavaScriptEnabled`、`PrivateApi`、`AppBundleLocaleChanges`）；`MissingVersion` 通过清单 `tools:ignore` 标注（版本由构建脚本注入）。`DiagLog` 的同步退出标记 `commit()` 结果被检查，清理失败会记录 WARN，保持同步语义。
+- **工具**：`tools/generate_icons.py` 仅生成自适应前景（minSdk 26 已不再需要旧版密度 PNG）。
+
+### 验证（2026-12-31）
+
+- **构建**：连续两次 `build-apk.ps1 -Debuggable`（1.8.10/34，既有 Android Debug 密钥库）均为 **1,026,086 字节 / `f8e69e609d7c02c7567eba5ba0d94a5329a73419da3e40c619b7ba71f449b98f`**，字节一致；`apksigner` v2/v3 通过，证书 SHA-256 `35b3914b…7df36f`（未签发新证书）。日志：`debug-build-1.8.10-1.log`、`debug-build-1.8.10-2.log`。
+- **APK 检查**：`APK_CHECK_OK`：**28 条目**、7 项权限、`application-debuggable`；badging 为 `versionCode='34'`/`versionName='1.8.10'`；28 个 Java 类 / 11,125 行。APK 条目由 37 降至 28（移除 10 个旧密度 PNG、新增 1 个备份规则 XML）；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.10-debug.log`、`badging-1.8.10-debug.txt`。
+- **静态检查**：`LINT_OK errors=0 warnings=0 issues=0`；`ANDROID_LINT_TESTS_OK passed=35 failed=0`。日志：`lint-1.8.10.log`、`lint-tests-1.8.10.log`。
+- **回归**：`JAVA_TESTS_OK` **351**（`DiagLogTest` 39）；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射，`index.html`/`index_en.html` 哈希与 1.8.9 相同）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；`SPDX_OK files=73`。
+- **E2E（Windows SAPI）**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；实时检测 `live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 21s/79 字/5 段。日志：`e2e-1.8.10-windows-sapi.log`。
+- **E2E（WSL Ubuntu 22.04 自动 Piper）**：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；实时 `live-saved-en-preload` 39 字；`live-long-zh-commit` 24s/109 字/6 段。日志：`e2e-1.8.10-linux-piper-auto.log`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.9/33；`adb install -r dist/TinyASR-Android-1.8.10-debug.apk` 成功，升级后 1.8.10/34；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop`、`page_history=false` 全部保留；MainActivity 正常前台。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`。日志：`upgrade-1.8.9-to-1.8.10-debug.log`、`smoke-1.8.10-debug.log`。
+- **未执行/限制**：GitHub Actions 工作流仍为此前 Ubuntu Piper/Windows SAPI 配置，尚未推送运行验证；未使用发布密钥、未生成 1.8.10 源码包/发布清单；实体真机 64 项仍暂缓；ATD 无网络/无音频，真实模型下载→缓存复用与 `-no-audio` 原生回退仍待验证；专用 SAST、E-02 上游 i18n 化、U-06 设计 token 与真机无障碍走查仍待后续。Android 8.0/8.1 网络判定修复由代码/静态检查覆盖，未在 API 26/27 实体设备上实测。
+
+## v1.8.9 E-01/E-06 Linux/Piper 跨平台 E2E 与托管 CI 配置（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用功能、页面、WASM、模型清单与 7 项权限与 1.8.8 相同，只更新测试/CI 工具与文档。未生成 1.8.9 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动
+
+- `tools/fetch_tts_assets.py`：下载并校验 4 个 Piper 语音文件（`en_US-lessac-medium`、`zh_CN-huayan-medium`）、中文 g2pW 归档（`g2pw.onnx`、`config.py`、两张 chars 表）与 g2pW wheel 中 3 个查表文件（`bert-base-chinese_s2t_dict.txt`、`bopomofo_to_pinyin_wo_tune_dict.json`、`char_bopomofo_dict.json`），并预热 `bert-base-chinese` tokenizer；固定大小/SHA-256、支持多镜像/重试/复用，第三方资源仅写入本机 `--dest`，不进入仓库或 APK。
+- `tools/e2e_web_test.py`：新增 `convert_to_16k_mono`（优先 ffmpeg，回退 `audioop`）、`make_tts_piper`、`ensure_sample`（Linux/macOS 使用 Piper；Windows 先 SAPI，失败后 Piper）与 `--piper-dir`/`TINYASR_TTS_DIR`；对 TTS 随机性导致的单段英文时间轴改为允许单段，并要求至少一种语言多段以覆盖播放/自动滚动断言；英文实时检测等待至少 20 字符再停止，避免快速机器只保存 `Hello…` 的片段。
+- `.github/workflows/ci.yml`：host matrix 增加 `tts: sapi|piper`；Windows 保持 SAPI（仅该作业检测 Zira/Huihui），Ubuntu 启用 E2E 并安装固定版本 `piper-tts==1.9.3`、`transformers==5.13.0`、`sentence-stream==1.4.0`、`unicode-rbnf==2.5.2`，校验 ffmpeg，缓存/准备 `~/tinyasr-tts` 并设置 `HF_ENDPOINT`。PyYAML 解析通过（jobs=`host`/`apk-smoke`，Ubuntu `e2e=true`、`tts=piper`）。
+
+### 验证（2026-12-31）
+
+- **TTS 资源准备**：WSL Ubuntu 22.04 干净目录运行 `tools/fetch_tts_assets.py` 成功输出 `[tts] READY /tmp/tinyasr-tts-clean`；复用校验再次输出 `[tts] READY`（证据 `build/verification/tts-assets-1.8.9.log`）。
+- **WSL Ubuntu 22.04 自动 Piper E2E**（无外部 WAV，Chromium 1260）：`E2E_OK`。英文 100 字/1 段、中文 38 字/2 段；实时检测 3 项、F-10 历史、英文页、恢复与 `live-long-zh-commit` 22s/99 字/6 段均通过。证据：`build/verification/e2e-1.8.9-linux-piper-auto.log`。
+- **Windows SAPI E2E**：`E2E_OK`。英文 97 字/3 段、中文 38 字/2 段；实时检测 `live-zh-in-en-locale` 14 字、`live-en-in-zh-locale` 52 字、`live-saved-en-preload` 52 字；`live-long-zh-commit` 22s/79 字/5 段。证据：`build/verification/e2e-1.8.9-windows-sapi.log`。
+- **构建**：两次 `build-apk.ps1 -Debuggable`（1.8.9/33，使用既有仓库外 Android Debug 密钥库）均为 **1,088,289 字节 / `4b9557b3ed47fc4db31d2752f9846545f34b1083dffb17fc40b4ede4d37cd587`**，字节一致；`apksigner` v2/v3 通过，证书 `CN=Android Debug` SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（未签发新证书）。日志：`debug-build-1.8.9-1.log`、`debug-build-1.8.9-2.log`。
+- **APK 检查**：`APK_CHECK_OK`（37 条目、7 权限、`application-debuggable`，28 个 Java 类）；badging 显示 `versionCode='33'`、`versionName='1.8.9'`；包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。日志：`apk-check-1.8.9-debug.log`、`badging-1.8.9-debug.txt`。
+- **回归**：`JAVA_TESTS_OK` **351**（`DiagLogTest passed=39 failed=0`）；`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射，页面/WASM 字节未变）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；Android Lint `LINT_OK errors=0 warnings=41 issues=41`；`tools/release_artifacts.py --check-spdx` 输出 `SPDX_OK files=73`。
+- **升级与冒烟（Android 15 ATD）**：AVD 原装 1.8.8/32；`adb install -r dist/TinyASR-Android-1.8.9-debug.apk` 成功，升级后 1.8.9/33；`firstInstallTime` 保持 `2026-12-31 09:12:15`；`onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop`、`page_history=false` 全部保留；MainActivity 正常前台。`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`。证据：`upgrade-1.8.8-to-1.8.9-debug.log`、`smoke-1.8.9-debug.log`。
+- **未执行/限制**：GitHub Actions 托管矩阵尚未实际运行（未推送），Ubuntu Piper 与 Windows SAPI 的托管环境待首次运行确认；macOS 仍未接入。未使用发布密钥、未生成 1.8.9 源码包/发布清单；实体真机 64 项仍暂缓；ATD 无网络/无音频，真实下载→缓存复用与 `-no-audio` 原生回退仍待验证；专用 SAST、E-02 上游 i18n 化仍待后续。
+
+## v1.8.8 E-01 诊断日志核心纯 Java 化与测试版（2026-12-31，非正式签名）
+
+> 本版为测试用开发调试版，复用既有 Android Debug 证书、不签发新证书，继续 `android:debuggable=true`；应用功能、页面、WASM、模型清单与 7 项权限与 1.8.7 相同。本版只做 E-01 可测试性重构并补齐 JVM 断言；未生成 1.8.8 源码包/发布清单，正式发布物仍为 1.7.0。
+
+### 改动与验证（2026-12-31）
+
+- **E-01 诊断日志纯 Java 化**：从 `DiagLog` 抽出 `DiagLogPolicy`（2 MiB 日志/1 MiB 事件轮转判断、旧段删除/重命名、旧段在前合并、显示控制字符清理）、`DiagLogQueue`（4096 行有界队列、满时丢弃计数、非阻塞 offer）与 `DiagLogReader`（旧/当前段读取缓存、仅追加尾部快路径、轮转/截断/清空后重建）；`DiagLog` 保留 Android 适配层，继续由 `FILE_LOCK` 保护并保持原有单写线程模型。轮转语义保持“段严格大于 2 MiB 才在下一次写入前轮转”。
+- **JVM 测试**：新增 `tools/java-tests/DiagLogTest.java` **39 项**断言：2 MiB/1 MiB 阈值刚好等于与超出 1 字节、旧段删除与替换、合并顺序与换行、队列满丢弃/顺序/清空/不阻塞、Reader 的旧段+当前段合并、无变化复用、仅追加尾部、旧段变化/截断/失效后的全量重建、缺失段、NUL/控制字符清理与增量尾部清理；JVM 合计 **351 项**（`JAVA_TESTS_OK`）。`check_apk.py` 的必需类加入三个新类，`run-java-tests.ps1` 纳入新测试。
+- **回归验证**：`PATCH_TEST_OK`（71 个命名钩子、101 条 web 映射、643 条原生映射）；页面与 WASM 未改：`index.html` 122,000 字节 / `dbe933e0badbb04b188231d7ac4794f963c8db3f9d455afdc9654508ed699e15`，`index_en.html` 121,705 字节 / `530ff978f2bc3058f041298bff027cb95c0b068368feb805d686e05ca7763691`；`E2E_OK`（英文 97 字/3 句、中文 38 字/2 句、实时检测 3 项、F-10 文件/实时历史与清空/恢复断言、`live-long-zh-commit` 79 字/5 段）；`RELEASE_ARTIFACT_TESTS_OK passed=52`；Android Lint `LINT_OK errors=0 warnings=41 issues=41`（与既有基线一致）。
+- **构建**：连续两次 `build-apk.ps1 -Debuggable`（默认 1.8.8/32，使用既有仓库外 Android Debug 密钥库）：两次产物均为 **1,088,289 字节 / `7330cc28f105c275a317433110acfaf6d6042ca4933a331a2f00753d77790dc3`**，字节一致；`apksigner` v2/v3 通过，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `35b3914b55b3c7ee465ea216d4ccb11f78f5c25cebba0cd25b1f9166707df36f`（未签发新证书）。
+- **APK 检查**：`aapt2 dump badging` 显示 `application-debuggable`、`versionCode='32'`、`versionName='1.8.8'`、7 项权限；`check_apk.py --version-name 1.8.8 --version-code 32 --cert-sha256 <Debug 指纹>` 输出 `APK_CHECK_OK ... size=1088289 sha256=7330cc28... entries=37`；`classes.dex` 含 `DiagLogPolicy`/`DiagLogQueue`/`DiagLogReader`，包内 CHANGELOG/PRIVACY/CHANGES 与根目录一致。修复了 1.8.7 发布日志开头重复的“当前版本”行。
+- **调试版覆盖升级（Android 15 ATD）**：AVD 原有 1.8.7 调试包（versionCode 31，`firstInstallTime` 2026-12-31 09:12:15，`page_history=false`）；执行 `adb install -r dist/TinyASR-Android-1.8.8-debug.apk` 成功，升级后 versionCode 32 / versionName 1.8.8；`firstInstallTime` 仍为 2026-12-31 09:12:15；`settings.xml` 的 `onboarded=true`、`wifi_only=false`、`cache_quota_mb=300`、`bg_policy=stop`、`page_history=false` 全部保留；MainActivity 正常前台启动。
+- **模拟器冒烟**：`SMOKE_OK package=com.tinyasr.mobile serial=emulator-5554 ui_actions=91`；既有日志/诊断/搜索/刷新/复制/下载/分享/关于/清空/剪贴板/下载管理器/后台策略/干净退出与页面历史菜单流程全部通过。
+- **未执行/限制**：未使用原发布密钥，未执行正式签名发布门禁；未生成 1.8.8 源码包/发布清单；实体真机 64 项仍暂缓；E-01/E-06 尚有真实下载→缓存复用与 `-no-audio` 回退、托管 E2E/TTS 夹具、Linux/macOS 托管运行与专用 SAST；U-06/Lint warning 清理、E-02 上游 i18n 化仍待后续。
 
 ## v1.8.7 F-10 页面级多轮转写历史与测试版（2026-12-31，非正式签名）
 
@@ -76,14 +612,14 @@
 
 ## v1.8.2 后续测试补强（2026-12-30，无应用代码/APK 变更）
 
-> 在 v1.8.2/26 功能验证之后补充测试，不修改应用 Java、页面、WASM、模型、权限或随包文档；APK 仍为 **1,071,903 字节 / `29475e3fc116f5b7ff09cd91a177fb6b2289c675df858ecf4481e30a24f2a451`**。该轮验证结果如下（后续 1.8.7 开发调试版见顶部；正式签名发布尚未进行，真机验证仍暂缓）；下方“v1.8.2 隐私与安全收口验证”保留首次功能验证的历史记录（当时 JVM 309、93 步冒烟）。
+> 在 v1.8.2/26 功能验证之后补充测试，不修改应用 Java、页面、WASM、模型、权限或随包文档；APK 仍为 **1,071,903 字节 / `29475e3fc116f5b7ff09cd91a177fb6b2289c675df858ecf4481e30a24f2a451`**。该轮验证结果如下（后续 1.8.8 开发调试版见顶部；正式签名发布尚未进行，真机验证仍暂缓）；下方“v1.8.2 隐私与安全收口验证”保留首次功能验证的历史记录（当时 JVM 309、93 步冒烟）。
 
 ### 改动
 
 - **8 kHz 重采样**：`PcmResamplerTest` 增加 3 项断言：8 kHz→16 kHz 1 秒分块输出约 16000 样本、输出有限且在 [-1,1]、0.5 直流幅度保持；该测试共 **12 项**（含原有 16/32/44.1/48 kHz 与流式一致性），JVM 合计 **312 项**。
 - **模拟器冒烟扩展至 111 次 UI 操作**：`tools/android_smoke.py` 在原有日志/诊断/剪贴板流程后新增下载管理器 Wi‑Fi Off→On→Off、缓存上限 300→150→300 MiB、后台策略 Stop（默认）→Continue→Stop，验证摘要/按钮同步、日志 `background recording policy set to continue|stop` 与重新打开对话框的选中状态持久化。API 33+ 由冒烟通过 `pm grant POST_NOTIFICATIONS` 预授权，避免系统权限弹窗。
 - **Linux 外部 WAV E2E 路径修复**：`tools/e2e_web_test.py` 的 `make_long_zh_sample()` 在写入 `SAMPLE_DIR/long-zh-live.wav` 前创建样本目录；此前使用 `--en-wav/--zh-wav` 时 `ensure_sample()` 直接返回而不创建该目录，干净环境（如 Linux CI checkout）会报 `FileNotFoundError`。WSL Ubuntu 22.04 用外部 16 kHz SAPI 夹具验证通过 `E2E_OK`；第三方音频不入库。
-- **限制**：ATD 仍无网络与音频，未自动化真实模型下载→缓存复用和 `-no-audio` 原生回退；`DiagLog` 2 MiB 滚动/队列丢弃仍无纯 JVM 专项断言；Linux 外部 WAV E2E 已在 WSL 通过；托管 E2E（Windows 缺 SAPI 语音、Ubuntu 仍跳过）与 macOS 仍未完成，E-02/F-10 不在本轮。
+- **限制**：ATD 仍无网络与音频，未自动化真实模型下载→缓存复用和 `-no-audio` 原生回退；`DiagLog` 2 MiB 滚动/队列丢弃当时无纯 JVM 专项断言（已于 1.8.8 补齐 `DiagLogTest` 39 项）；Linux 外部 WAV E2E 已在 WSL 通过；托管 E2E（Windows 缺 SAPI 语音、Ubuntu 仍跳过；1.8.9 已配置 Ubuntu Piper 与 Windows SAPI 条件矩阵，待托管验证）与 macOS 仍未完成，E-02/F-10 不在本轮。
 
 ### 验证结果（2026-12-30）
 

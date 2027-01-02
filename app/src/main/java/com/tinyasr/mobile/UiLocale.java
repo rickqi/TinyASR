@@ -2,6 +2,7 @@
 // Copyright (C) 2026 TinyASR Android contributors
 package com.tinyasr.mobile;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -64,6 +65,8 @@ final class UiLocale {
      * and UiText follow the selected UI language. Also records the effective language for
      * UiText.t() calls made from non-context code (download worker, diagnostics, providers).
      */
+    // The app is an APK with both locales bundled; it does not use Play App Bundle language splits.
+    @SuppressLint("AppBundleLocaleChanges")
     static Context wrap(Context base) {
         String lang = effective(base);
         UiText.setLanguage(lang);

@@ -9,6 +9,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
@@ -1116,10 +1117,17 @@ final class WebAssetServer {
             Network n = cm.getActiveNetwork();
             if (n == null) return false;
             NetworkCapabilities caps = cm.getNetworkCapabilities(n);
-            return caps != null
-                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED);
+            if (caps == null
+                    || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                return false;
+            }
+            // NET_CAPABILITY_NOT_SUSPENDED exists only on API 28+; on Android 8.0/8.1 the
+            // constant check would always be false and wrongly block every download.
+            if (Build.VERSION.SDK_INT >= 28) {
+                return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED);
+            }
+            return true;
         } catch (Exception e) {
             return true;
         }

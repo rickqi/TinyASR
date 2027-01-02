@@ -40,7 +40,8 @@ REQUIRED_CLASSES = [
     "MainActivity", "WebAssetServer", "RecordingStore", "RecordingProvider",
     "SubtitleFormatter", "RecordingNaming", "ResumePlanner", "QuotaPlanner",
     "PcmResampler", "NativeMic", "BackgroundRecordingService", "DownloadService", "AppSettings",
-    "AllowedModels", "DiagLog", "UiText", "UiLocale", "DiagnosticPack", "DiagnosticRedactor", "LogFilter",
+    "AllowedModels", "DiagLog", "DiagLogPolicy", "DiagLogQueue", "DiagLogReader",
+    "UiText", "UiLocale", "DiagnosticPack", "DiagnosticRedactor", "LogFilter",
     "OfflineImportPolicy", "OfflineModelImporter", "WebViewCapabilityPolicy",
 ]
 REQUIRED_ASSETS = [
